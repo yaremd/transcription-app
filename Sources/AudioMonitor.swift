@@ -186,7 +186,7 @@ final class AudioMonitor: ObservableObject {
         noticeClearTask?.cancel()
         noticeMessage = nil
     }
-    @Published var transcript: [TranscriptLine] = []
+    @Published var transcript: [TranscriptLine] = [] { didSet { sessionChanged() } }
     @Published var liveLines: [String: String] = [:]
     /// Set when Stop saves a meeting — the UI navigates to it and clears this.
     @Published var finishedMeetingID: UUID?
@@ -218,15 +218,15 @@ final class AudioMonitor: ObservableObject {
     // Human-in-the-loop rough notes + selected template (Stage 4).
     // Notes are timestamped blocks so each one anchors to the moment of the
     // conversation it was written in.
-    @Published var noteBlocks: [NoteBlock] = []
+    @Published var noteBlocks: [NoteBlock] = [] { didSet { sessionChanged() } }
     @Published var template: NotesTemplate = .general
     /// A title typed on the live page; saved with the meeting at Stop (and
     /// on every save after), where it outranks the calendar's and the
     /// placeholder the auto-titler later replaces.
-    @Published var liveTitle = ""
+    @Published var liveTitle = "" { didSet { sessionChanged() } }
     /// Screen captures taken during this session, each already read into
     /// text, in time order.
-    @Published var frames: [ScreenFrame] = []
+    @Published var frames: [ScreenFrame] = [] { didSet { sessionChanged() } }
     /// Watches the call's window for new slides while recording.
     private let slideCatcher = SlideCatcher()
     /// The catcher's start, so a stop is never handled before it.
@@ -378,6 +378,43 @@ final class AudioMonitor: ObservableObject {
     private var systemStream: TranscriptionStream?
     private var micRecorder: SessionAudioRecorder?
     private var systemRecorder: SessionAudioRecorder?
+
+    // A running session is kept on disk as it goes, so that the app ending
+    // without Stop — a crash, a force-quit, a dead battery — costs a few
+    // seconds, not the meeting. See `SessionRecovery`.
+
+    /// Held for as long as this session records, so a second copy of Seal
+    /// launched mid-meeting doesn't take it for one that crashed.
+    private var sessionMarker: SessionMarker?
+    private var checkpointTask: Task<Void, Never>?
+    /// Moves whenever something a checkpoint carries changes — the
+    /// transcript, the notes, the title, the captures. A checkpoint is only
+    /// written when it has moved since the last one.
+    private var sessionRevision = 0
+    private var checkpointedRevision = -1
+    private var lastCheckpointAt = Date.distantPast
+    /// How often the timer looks for something to write. A line is normally
+    /// on disk within a second of being transcribed (`sessionChanged`); this
+    /// picks up what changed inside that second. What a crash can cost is this
+    /// much of the transcript, plus the sentence still being spoken.
+    /// (A variable only so tests needn't wait for it.)
+    static var checkpointInterval: TimeInterval = 2
+    /// The least time between two checkpoints. Each one rewrites the whole
+    /// session, so the gap grows with the transcript: a second for the first
+    /// hour or so, a few seconds for a recording that runs all afternoon —
+    /// rather than rewriting a megabyte every second.
+    private var checkpointSpacing: TimeInterval {
+        min(15, max(1, Double(transcript.count) / 400))
+    }
+    /// Finishes when the session that last ended has nothing left in flight:
+    /// its audio is in its final file and its last words are in the saved
+    /// meeting. Quit waits on it; so does speaker identification.
+    private(set) var settling: Task<Void, Never>?
+    /// The first half of that — the recording closed and in its final file —
+    /// which needs nothing from the main thread, and so can be waited for
+    /// even when the main thread is busy being asked to quit.
+    private(set) var audioSettling: Task<Void, Never>?
+
     /// This session's transcription decision trail, written next to the
     /// meeting. Always on: it is small, local, and the only thing that explains
     /// a session that went wrong in a way its audio doesn't reproduce.
@@ -546,11 +583,12 @@ final class AudioMonitor: ObservableObject {
         // Keep the session's audio (locally, next to the meeting) so the
         // finished meeting can be re-transcribed with the accurate model.
         if settings.keepAudio {
-            micRecorder = SessionAudioRecorder(url: store.audioURL(for: currentMeetingID, stream: "mic"))
+            micRecorder = makeRecorder(stream: "mic")
             if settings.captureSystemAudio {
-                systemRecorder = SessionAudioRecorder(url: store.audioURL(for: currentMeetingID, stream: "system"))
+                systemRecorder = makeRecorder(stream: "system")
             }
         }
+        beginKeepingSession()
 
         mic.onSamples = { [weak self] samples in self?.handleMic(samples) }
         // Soft mic conditions (e.g. echo cancellation silenced the input and
@@ -613,7 +651,9 @@ final class AudioMonitor: ObservableObject {
         teardownCapture(flush: true)
         Task { await transcriber.endSession() }   // recording done — Whisper may be freed for notes once idle
         sessionEnd = Date()
-        persistCurrentSession()
+        // The meeting is saved: the checkpoint that stood in for it can go.
+        // If the save failed it stays, and the next launch recovers from it.
+        if persistCurrentSession() { store.removeCheckpoint(for: currentMeetingID) }
         // A session with no speech saves nothing — its captures go with it.
         if transcript.isEmpty { store.deleteFrames(for: currentMeetingID) }
         statusMessage = transcript.isEmpty ? "Stopped." : "Saved to your library."
@@ -636,7 +676,11 @@ final class AudioMonitor: ObservableObject {
         // gate, plus the upgrade sheet.
         guard EntitlementService.shared?.allows(.speakerSplit) == true else { return }
         let diag = diagnosticsLog
+        // The call audio only becomes its final file once the session has
+        // settled — and by then the last lines said are in the meeting too.
+        let settled = settling
         Task { @MainActor [weak self] in
+            await settled?.value
             guard let self else { return }
             if let problem = await SpeakerLabeler.identify(meetingID: meetingID, store: self.store) {
                 diag?.write("diarize: \(problem)")
@@ -725,7 +769,12 @@ final class AudioMonitor: ObservableObject {
     func discard() {
         discarding = true
         let idToRemove = currentMeetingID
+        #if DEBUG
+        demoTask?.cancel()
+        demoTask = nil
+        #endif
         teardownCapture(flush: false)
+        store.removeCheckpoint(for: idToRemove)
         if let existing = store.meetings.first(where: { $0.id == idToRemove }) {
             store.delete(existing)   // removes its audio and captures too
         } else {
@@ -740,9 +789,13 @@ final class AudioMonitor: ObservableObject {
         statusMessage = "Discarded."
     }
 
+    /// Ends capture. `flush` is true for Stop — what is buffered is transcribed
+    /// and the audio kept — and false for Discard, which keeps nothing.
     private func teardownCapture(flush: Bool) {
         isRunning = false   // set first so an in-flight model-load Task won't start capture
         isPaused = false
+        checkpointTask?.cancel()
+        checkpointTask = nil
         let starting = slideCatcherStart
         Task { [slideCatcher] in
             await starting?.value
@@ -750,16 +803,40 @@ final class AudioMonitor: ObservableObject {
         }
         mic.stop()
         system.stop()
-        micRecorder?.finish()
-        systemRecorder?.finish()
+        let recorders = [micRecorder, systemRecorder].compactMap { $0 }
         micRecorder = nil
         systemRecorder = nil
         if flush {
             micStream?.flush()
             systemStream?.flush()
         }
+        let streams = flush ? [micStream, systemStream].compactMap { $0 } : []
         micStream = nil
         systemStream = nil
+        // What the session still has in flight after this returns: its audio
+        // being closed and repackaged (or removed), and the final pass over
+        // whatever was being said. `settling` is how anything waits for both.
+        let marker = sessionMarker
+        sessionMarker = nil
+        let audio = Task {
+            await withTaskGroup(of: Void.self) { group in
+                for recorder in recorders {
+                    group.addTask { _ = await recorder.finish(keep: flush) }
+                }
+            }
+            // The recording files are finished with: a second copy of Seal
+            // may now treat this session as over.
+            marker?.release()
+        }
+        audioSettling = audio
+        settling = Task { [store] in
+            await audio.value
+            await MainActor.run { store.audioDidChange() }
+            for stream in streams { await stream.drain() }
+            // A commit reports on the main queue; one turn of it and the last
+            // line is in the transcript, and saved.
+            await MainActor.run {}
+        }
         levels.mic = 0
         levels.system = 0
         recordingStart = nil
@@ -966,6 +1043,16 @@ final class AudioMonitor: ObservableObject {
         currentMeetingID = UUID()
         isRunning = true
         statusMessage = "Listening…"
+        // The scripted session is kept on disk like a real one, so what a
+        // crash leaves behind — and what the next launch makes of it — can be
+        // seen without a microphone.
+        beginKeepingSession()
+        // …audio included: a tone on the stream each line would have been
+        // recorded on, through the same recorders a real session uses.
+        if settings.keepAudio {
+            micRecorder = makeRecorder(stream: "mic")
+            systemRecorder = makeRecorder(stream: "system")
+        }
         let you = speakerYou, others = speakerOthers
         let script: [(String, String)] = [
             (others, "Thanks for making time. I wanted to walk through where the pilot landed before we talk about the rollout."),
@@ -987,32 +1074,92 @@ final class AudioMonitor: ObservableObject {
                 self.transcript.append(TranscriptLine(speaker: speaker, fragments: [text], at: now, end: now,
                                                       startOffset: offset, endOffset: offset + 1.5))
                 self.considerAutoStar(text, speaker: speaker, at: now)
+                (speaker == you ? self.micRecorder : self.systemRecorder)?.append(Self.demoTone(seconds: 1.5))
                 self.levels.mic = speaker == you ? 0.55 : 0.08
                 self.levels.system = speaker == you ? 0.08 : 0.5
             }
         }
     }
 
+    /// A 440 Hz tone at the level a voice sits at, in the capture format.
+    private static func demoTone(seconds: Double) -> [Float] {
+        (0..<Int(seconds * 16_000)).map { 0.3 * sin(2 * .pi * 440 * Float($0) / 16_000) }
+    }
+
     private func endDemoSession() {
         demoTask?.cancel()
         demoTask = nil
-        isRunning = false
-        isPaused = false
-        recordingStart = nil
-        levels.mic = 0
-        levels.system = 0
+        // The ending a real session gets: recorders closed and repackaged,
+        // marker released, `settling` set for whoever waits on it.
+        teardownCapture(flush: true)
         sessionEnd = Date()
-        persistCurrentSession()
+        if persistCurrentSession() { store.removeCheckpoint(for: currentMeetingID) }
         statusMessage = transcript.isEmpty ? "Stopped." : "Saved to your library."
         if !transcript.isEmpty { finishedMeetingID = currentMeetingID }
     }
     #endif
 
-    /// Builds a Meeting from the current session and saves it (idempotent by id).
-    /// Called after Stop, when a late transcript line arrives, and after notes are
-    /// generated. Preserves an existing title/notes so a re-save never clobbers them.
-    private func persistCurrentSession() {
-        guard !transcript.isEmpty else { return }
+    /// Saves the current session as a meeting (idempotent by id). Called after
+    /// Stop, when a late transcript line arrives, and after notes are generated.
+    /// False only when there was something to save and the disk refused it.
+    @discardableResult
+    private func persistCurrentSession() -> Bool {
+        guard let meeting = sessionMeeting(endingAt: sessionEnd) else { return true }
+        return store.save(meeting)
+    }
+
+    // MARK: - Keeping a running session on disk
+
+    private func makeRecorder(stream: String) -> SessionAudioRecorder? {
+        SessionAudioRecorder(recordingURL: store.recordingAudioURL(for: currentMeetingID, stream: stream),
+                             finalURL: store.audioURL(for: currentMeetingID, stream: stream))
+    }
+
+    /// From here until the session ends, it is on disk: marked as running,
+    /// and written out every few seconds for as long as it keeps changing.
+    private func beginKeepingSession() {
+        let meetingID = currentMeetingID
+        sessionMarker = SessionMarker(url: store.recordingMarkerURL(for: meetingID))
+        checkpointedRevision = -1
+        lastCheckpointAt = .distantPast   // the first thing said is written at once
+        checkpointTask?.cancel()
+        checkpointTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(Self.checkpointInterval * 1_000_000_000))
+                guard let self, !Task.isCancelled, self.isRunning, self.currentMeetingID == meetingID else { return }
+                if Date().timeIntervalSince(self.lastCheckpointAt) >= self.checkpointSpacing { self.checkpoint() }
+            }
+        }
+    }
+
+    /// Writes the running session to disk as it stands, unless nothing has
+    /// changed since the last time. `synchronously` is for the moment the app
+    /// is about to end and there may be no later.
+    func checkpoint(synchronously: Bool = false) {
+        guard isRunning, sessionRevision != checkpointedRevision,
+              let meeting = sessionMeeting(endingAt: Date()) else { return }
+        checkpointedRevision = sessionRevision
+        lastCheckpointAt = Date()
+        store.writeCheckpoint(meeting, synchronously: synchronously)
+    }
+
+    /// Something a checkpoint carries has changed — a line was transcribed, a
+    /// note typed. Write it now, unless a checkpoint was written a moment
+    /// ago; then the timer follows up. Writing on the change rather than on
+    /// the clock is what puts a line on disk within a second of being said,
+    /// and it holds even when the system slows a background app's timers.
+    private func sessionChanged() {
+        sessionRevision &+= 1
+        guard isRunning, checkpointTask != nil,
+              Date().timeIntervalSince(lastCheckpointAt) >= checkpointSpacing else { return }
+        checkpoint()
+    }
+
+    /// The session as a Meeting: what Stop saves, and what a checkpoint
+    /// carries while the recording runs. Nil until something has been said.
+    /// Preserves an existing title/notes so a re-save never clobbers them.
+    private func sessionMeeting(endingAt end: Date) -> Meeting? {
+        guard !transcript.isEmpty else { return nil }
         // Carry each line's commit time into the saved meeting — it's what lets
         // notes anchor to the transcript moment they were written in. Without
         // it every saved line has a nil timestamp and note→transcript jumps
@@ -1034,7 +1181,7 @@ final class AudioMonitor: ObservableObject {
                                                     ? existing?.title : liveTitle,
                                          calendar: sessionCalendarContext?.title),
             date: sessionStart,
-            duration: max(0, sessionEnd.timeIntervalSince(sessionStart)),
+            duration: max(0, end.timeIntervalSince(sessionStart)),
             language: language.rawValue,
             lines: lines,
             notes: notes.isEmpty ? (existing?.notes ?? "") : notes,
@@ -1049,7 +1196,7 @@ final class AudioMonitor: ObservableObject {
             frames: frames.isEmpty ? existing?.frames : frames)
         // Checkbox notes taken during the call flow into the action items.
         meeting.syncActionItems(fromNoteBlocks: blocksToStore)
-        store.save(meeting)
+        return meeting
     }
 
     private func makeStream(for speaker: String) -> TranscriptionStream {

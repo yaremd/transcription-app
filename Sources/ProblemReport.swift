@@ -40,6 +40,11 @@ struct ProblemReport {
         var decodeErrors = 0
         var stalls = 0
         var truncated = false
+        /// The app closed before this recording was stopped, and the meeting
+        /// was rebuilt at the next launch (`SessionRecovery`). With no
+        /// telemetry, this line in a report is the only way a crash in the
+        /// middle of someone's meeting is ever heard about.
+        var recovered = false
 
         /// The share of decoded speech that came back as nothing. The number
         /// that said "something is badly wrong" on both of the 2026-08-05
@@ -59,6 +64,7 @@ struct ProblemReport {
         for raw in log.split(separator: "\n", omittingEmptySubsequences: true) {
             let line = String(raw)
             if line.contains("--- diagnostics truncated") { d.truncated = true; continue }
+            if line.contains("recovered at launch") { d.recovered = true; continue }
             if let session = line.range(of: "session start — ") {
                 d.sessionLine = String(line[session.upperBound...])
                 continue
@@ -179,6 +185,7 @@ struct ProblemReport {
                            d.stalls > 0 ? "\(d.stalls) stalls" : nil].compactMap { $0 }
             out += pair("Errors", trouble.isEmpty ? "none" : trouble.joined(separator: ", "))
             if d.truncated { out += pair("Note", "the log hit its size limit and stops early") }
+            if d.recovered { out += pair("Recovered", "the app closed before this recording was stopped; rebuilt at the next launch") }
         } else {
             out += "\nTranscription diagnostics\n-------------------------\n"
             out += "No diagnostics log for this recording (it predates them, or was deleted).\n"

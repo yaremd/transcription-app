@@ -162,6 +162,14 @@ final class TranscriptionStream {
         commitCurrent()
     }
 
+    /// Returns once every utterance handed over so far — a flush's included —
+    /// has been decoded and reported through `onCommit`. For Quit: the last
+    /// thing said before Stop is still in the model when Stop returns.
+    func drain() async {
+        let chain = lock.withLock { commitChain }
+        await chain?.value
+    }
+
     // MARK: - Live pass
 
     /// A live pass may start only when the previous one finished, no final pass
