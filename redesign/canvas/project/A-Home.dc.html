@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A · Sealed Glass · Home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; position: relative; overflow: hidden; display: flex; gap: 10px; padding: 10px; background: radial-gradient(620px 300px at 771px 850px, rgba(211,243,107,0.62), rgba(211,243,107,0) 70%), radial-gradient(900px 620px at 0px 0px, rgba(186,222,203,0.85), rgba(186,222,203,0) 70%), radial-gradient(700px 500px at 1280px 0px, rgba(255,255,255,0.9), rgba(255,255,255,0) 70%), #EDF2ED; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif; font-size: 13px; line-height: 1.4; color: #0A2A21; -webkit-font-smoothing: antialiased">
+
+  <aside style="width: 252px; flex: none; box-sizing: border-box; border-radius: 16px; background: rgba(255,255,255,0.6); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 0 0 1px rgba(10,42,33,0.05), 0 20px 50px rgba(10,42,33,0.09); backdrop-filter: blur(30px) saturate(140%); padding: 14px 12px; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; align-items: center; justify-content: space-between; height: 20px; padding: 0 4px">
+      <div aria-hidden="true" style="display: flex; gap: 8px">
+        <span style="width: 12px; height: 12px; border-radius: 50%; background: #FF5F57"></span>
+        <span style="width: 12px; height: 12px; border-radius: 50%; background: #FEBC2E"></span>
+        <span style="width: 12px; height: 12px; border-radius: 50%; background: #28C840"></span>
+      </div>
+      <button type="button" aria-label="Hide sidebar" style="border: 0; background: none; padding: 0; color: #566D65; display: flex; cursor: pointer">
+        <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="10" rx="2.5"></rect><path d="M6.2 3v10"></path></svg>
+      </button>
+    </div>
+
+    <button type="button" style="border: 1px solid rgba(10,42,33,0.06); background: rgba(10,42,33,0.045); border-radius: 10px; height: 34px; padding: 0 10px; display: flex; align-items: center; gap: 8px; font: inherit; color: #566D65; cursor: pointer; text-align: left">
+      <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path></svg>
+      <span style="flex: 1">Search or ask</span>
+      <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px">⌘K</span>
+    </button>
+
+    <nav style="display: flex; flex-direction: column; gap: 2px">
+      <button type="button" style="border: 0; background: none; border-radius: 9px; height: 32px; padding: 0 8px; display: flex; align-items: center; gap: 10px; font: inherit; font-weight: 500; color: #0A2A21; cursor: pointer; text-align: left">
+        <span style="width: 20px; height: 20px; border-radius: 50%; background: #D3F36B; color: #0A2A21; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1px rgba(10,42,33,0.14)">
+          <svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"></path></svg>
+        </span>
+        <span style="flex: 1">New meeting</span>
+        <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: #566D65">⌘N</span>
+      </button>
+      <a href="#" aria-current="page" style="text-decoration: none; border-radius: 9px; height: 32px; padding: 0 8px; display: flex; align-items: center; gap: 10px; color: #0A2A21; font-weight: 500; background: rgba(255,255,255,0.9); box-shadow: 0 0 0 1px rgba(10,42,33,0.07), 0 1px 3px rgba(10,42,33,0.07)">
+        <span style="width: 20px; display: flex; justify-content: center"><svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2.5 7.4 8 2.8l5.5 4.6V13a.6.6 0 0 1-.6.6H3.100a.6.6 0 0 1-.6-.6z"></path></svg></span>
+        <span style="flex: 1">Home</span>
+      </a>
+      <a href="#" style="text-decoration: none; border-radius: 9px; height: 32px; padding: 0 8px; display: flex; align-items: center; gap: 10px; color: #47605A">
+        <span style="width: 20px; display: flex; justify-content: center"><svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.6l1.2 1.200 2-2.300M2.5 10.600l1.2 1.200 2-2.300M8.5 4.800h5M8.5 10.800h5"></path></svg></span>
+        <span style="flex: 1">Action items</span>
+        <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: #566D65">2</span>
+      </a>
+      <a href="#" style="text-decoration: none; border-radius: 9px; height: 32px; padding: 0 8px; display: flex; align-items: center; gap: 10px; color: #47605A">
+        <span style="width: 20px; display: flex; justify-content: center"><svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 4.700A1.500 1.500 0 0 1 3.500 3.200h2.500l1.400 1.500h5.100A1.500 1.500 0 0 1 14 6.200v5.300a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 2 11.500z"></path></svg></span>
+        <span style="flex: 1">Northwind</span>
+        <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: #566D65">2</span>
+      </a>
+    </nav>
+
+    <div style="display: flex; flex-direction: column; gap: 2px; min-height: 0; flex: 1; overflow: hidden">
+      <div style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 10.5px; letter-spacing: 0.08em; color: #566D65; padding: 0 8px 6px">TODAY</div>
+      <a href="#" style="text-decoration: none; color: inherit; border-radius: 11px; padding: 9px 11px; display: flex; flex-direction: column; gap: 3px">
+        <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Support pilot review with Northwind</span>
+        <span style="font-size: 12px; color: #566D65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px">11:00</span>  The pilot landed well: about 70%…</span>
+      </a>
+      <a href="#" style="text-decoration: none; color: inherit; border-radius: 11px; padding: 9px 11px; display: flex; flex-direction: column; gap: 3px">
+        <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Design review: onboarding flow</span>
+        <span style="font-size: 12px; color: #566D65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px">09:15</span>  Merge the two permission screens</span>
+      </a>
+      <div style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 10.5px; letter-spacing: 0.08em; color: #566D65; padding: 14px 8px 6px">YESTERDAY</div>
+      <a href="#" style="text-decoration: none; color: inherit; border-radius: 11px; padding: 9px 11px; display: flex; flex-direction: column; gap: 3px">
+        <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">1:1 with Priya</span>
+        <span style="font-size: 12px; color: #566D65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px">16:00</span>  Priya takes over the research plan</span>
+      </a>
+      <a href="#" style="text-decoration: none; color: inherit; border-radius: 11px; padding: 9px 11px; display: flex; flex-direction: column; gap: 3px">
+        <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Weekly product sync</span>
+        <span style="font-size: 12px; color: #566D65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px">10:00</span>  Release notes ready; build ships Thursday</span>
+      </a>
+      <div style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 10.5px; letter-spacing: 0.08em; color: #566D65; padding: 14px 8px 6px">EARLIER</div>
+      <a href="#" style="text-decoration: none; color: inherit; border-radius: 11px; padding: 9px 11px; display: flex; flex-direction: column; gap: 3px">
+        <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Investor update prep</span>
+        <span style="font-size: 12px; color: #566D65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px">11 NOV</span>  The update leads with retention</span>
+      </a>
+      <a href="#" style="text-decoration: none; color: inherit; border-radius: 11px; padding: 9px 11px; display: flex; flex-direction: column; gap: 3px">
+        <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Hiring loop: product designer</span>
+        <span style="font-size: 12px; color: #566D65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px">10 NOV</span>  Move the candidate to the research exercise</span>
+      </a>
+    </div>
+  </aside>
+
+  <main style="flex: 1; min-width: 0; position: relative">
+    <div style="display: flex; flex-direction: column; width: 620px; margin: 0 auto; padding-top: 78px">
+      <div style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; letter-spacing: 0.07em; color: #566D65">FRIDAY 13 NOVEMBER</div>
+      <h1 style="margin: 12px 0 0; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif; font-size: 38px; line-height: 1.12; font-weight: 650; letter-spacing: -0.028em; color: #0A2A21">Two things are waiting on you.</h1>
+      <p style="margin: 10px 0 0; font-size: 16.5px; line-height: 1.5; color: #47605A">Both come from this morning's review with Northwind.</p>
+
+      <div style="margin-top: 36px; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 10.5px; letter-spacing: 0.09em; color: #566D65">NEEDS YOU</div>
+      <div style="display: flex; flex-direction: column; margin-top: 10px; border-radius: 16px; background: rgba(255,255,255,0.66); border: 1px solid rgba(255,255,255,0.95); box-shadow: 0 0 0 1px rgba(10,42,33,0.05), 0 12px 34px rgba(10,42,33,0.07); backdrop-filter: blur(24px)">
+        <label style="display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer">
+          <input type="checkbox" style="flex: none; appearance: none; -webkit-appearance: none; width: 18px; height: 18px; margin: 0; border-radius: 6px; border: 1.5px solid rgba(10,42,33,0.42); background: rgba(255,255,255,0.7)">
+          <span style="flex: 1; font-size: 15px; color: #0A2A21">Send legal the one-page summary of what stays on the device</span>
+          <span style="font-size: 12px; font-weight: 500; color: #14513C; background: rgba(211,243,107,0.6); border-radius: 999px; padding: 3px 9px; white-space: nowrap">by Thursday</span>
+        </label>
+        <div aria-hidden="true" style="height: 1px; margin: 0 16px; background: rgba(10,42,33,0.07)"></div>
+        <label style="display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer">
+          <input type="checkbox" style="flex: none; appearance: none; -webkit-appearance: none; width: 18px; height: 18px; margin: 0; border-radius: 6px; border: 1.5px solid rgba(10,42,33,0.42); background: rgba(255,255,255,0.7)">
+          <span style="flex: 1; font-size: 15px; color: #0A2A21">Share two follow-up template examples with Marcus</span>
+        </label>
+      </div>
+
+      <div style="margin-top: 34px; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 10.5px; letter-spacing: 0.09em; color: #566D65">RECENT</div>
+      <div style="display: flex; flex-direction: column; margin-top: 4px">
+        <a href="#" style="text-decoration: none; color: inherit; display: flex; gap: 18px; padding: 14px 2px; border-bottom: 1px solid rgba(10,42,33,0.08)">
+          <span style="flex: none; width: 54px; padding-top: 3px; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; color: #14513C">11:00</span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
+            <span style="font-size: 15px; font-weight: 600; color: #0A2A21">Support pilot review with Northwind</span>
+            <span style="font-size: 13.5px; color: #47605A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">The pilot landed well: about 70% of the support team uses Seal every day.</span>
+          </span>
+          <span style="flex: none; padding-top: 3px; font-size: 12px; color: #566D65; white-space: nowrap">2 decisions · 3 next steps</span>
+        </a>
+        <a href="#" style="text-decoration: none; color: inherit; display: flex; gap: 18px; padding: 14px 2px; border-bottom: 1px solid rgba(10,42,33,0.08)">
+          <span style="flex: none; width: 54px; padding-top: 3px; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; color: #14513C">09:15</span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
+            <span style="font-size: 15px; font-weight: 600; color: #0A2A21">Design review: onboarding flow</span>
+            <span style="font-size: 13.5px; color: #47605A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">The team agreed to merge the two permission screens.</span>
+          </span>
+          <span style="flex: none; padding-top: 3px; font-size: 12px; color: #566D65; white-space: nowrap">1 decision</span>
+        </a>
+        <a href="#" style="text-decoration: none; color: inherit; display: flex; gap: 18px; padding: 14px 2px">
+          <span style="flex: none; width: 54px; padding-top: 3px; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; color: #566D65">THU</span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
+            <span style="font-size: 15px; font-weight: 600; color: #0A2A21">1:1 with Priya</span>
+            <span style="font-size: 13.5px; color: #47605A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Priya takes over the research plan.</span>
+          </span>
+          <span style="flex: none; padding-top: 3px; font-size: 12px; color: #566D65; white-space: nowrap">2 next steps</span>
+        </a>
+      </div>
+    </div>
+
+    <div style="position: absolute; left: 0; right: 0; bottom: 16px; display: flex; justify-content: center; align-items: center; gap: 10px">
+      <button type="button" style="border: 0; height: 52px; border-radius: 26px; padding: 0 22px 0 18px; display: flex; align-items: center; gap: 10px; font: inherit; font-size: 15px; font-weight: 600; color: #0A2A21; background: #D3F36B; box-shadow: inset 0 1px 0 rgba(255,255,255,0.6), 0 0 0 1px rgba(10,42,33,0.12), 0 10px 30px rgba(140,180,40,0.35); cursor: pointer">
+        <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 50%; background: #0A2A21"></span>
+        Start a meeting
+        <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 500; color: #2F5A1F; margin-left: 4px">⌘N</span>
+      </button>
+      <label style="width: 430px; height: 52px; box-sizing: border-box; border-radius: 26px; padding: 0 16px 0 8px; display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,0.78); border: 1px solid rgba(255,255,255,1); box-shadow: 0 0 0 1px rgba(10,42,33,0.07), 0 14px 40px rgba(10,42,33,0.12); backdrop-filter: blur(30px) saturate(150%)">
+        <span style="flex: none; width: 36px; height: 36px; display: flex; color: #0A2A21">
+          <svg role="img" aria-label="Seal" viewBox="40 40 160 160" width="36" height="36"><path fill="currentColor" fill-rule="evenodd" d="M200 120C200 164.18 164.18 200 120 200C75.82 200 40 164.18 40 120C40 75.82 75.82 40 120 40C164.18 40 200 75.82 200 120ZM99 104C99 113.94 90.94 122 81 122C71.06 122 63 113.94 63 104C63 94.06 71.06 86 81 86C90.94 86 99 94.06 99 104ZM177 104C177 113.94 168.94 122 159 122C149.06 122 141 113.94 141 104C141 94.06 149.06 86 159 86C168.94 86 177 94.06 177 104ZM104 142Q104 134 112.5 134Q117 134 120 139Q123 134 127.5 134Q136 134 136 142Q136 150.5 125.5 156.5Q120 159.5 114.5 156.5Q104 150.5 104 142ZM94.53 144.04C81.7 146.06 69.21 149.1 57.05 153.15C55.48 153.68 54.63 155.38 55.15 156.95C55.68 158.52 57.38 159.37 58.95 158.85C70.79 154.9 82.96 151.94 95.47 149.96C97.1 149.7 98.22 148.17 97.96 146.53C97.7 144.9 96.17 143.78 94.53 144.04ZM95.51 154.4C86.04 159.81 77.57 165.57 70.1 171.68C68.82 172.73 68.63 174.62 69.68 175.9C70.73 177.18 72.62 177.37 73.9 176.32C81.1 170.43 89.3 164.86 98.49 159.6C99.93 158.78 100.43 156.95 99.6 155.51C98.78 154.07 96.95 153.57 95.51 154.4ZM144.53 149.96C157.04 151.94 169.21 154.9 181.05 158.85C182.62 159.37 184.32 158.52 184.85 156.95C185.37 155.38 184.52 153.68 182.95 153.15C170.79 149.1 158.3 146.06 145.47 144.04C143.83 143.78 142.3 144.9 142.04 146.53C141.78 148.17 142.9 149.7 144.53 149.96ZM141.51 159.6C150.7 164.86 158.9 170.43 166.1 176.32C167.38 177.37 169.27 177.18 170.32 175.9C171.37 174.62 171.18 172.73 169.9 171.68C162.43 165.57 153.96 159.81 144.49 154.4C143.05 153.57 141.22 154.07 140.4 155.51C139.57 156.95 140.07 158.78 141.51 159.6Z"></path></svg>
+        </span>
+        <input type="text" aria-label="Search or ask across your meetings" placeholder="Search or ask across your meetings…" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 14.5px; color: #0A2A21">
+        <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: #566D65">⌘K</span>
+      </label>
+    </div>
+  </main>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
