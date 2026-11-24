@@ -166,21 +166,21 @@
     },
     "H-Home.dc.html": {
       "h": 800,
-      "page": "ideas3",
+      "page": "floe",
       "radius": 18,
-      "title": "H · Floe · Home (light)",
+      "title": "2 · Home (light)",
       "w": 1280,
-      "x": 0,
+      "x": 1360,
       "y": 0
     },
     "H-Live.dc.html": {
       "h": 800,
-      "page": "ideas3",
+      "page": "floe",
       "radius": 18,
-      "title": "H · Floe · During a meeting (dark)",
+      "title": "4 · During a meeting (dark)",
       "w": 1280,
-      "x": 1360,
-      "y": 0
+      "x": 0,
+      "y": 1000
     },
     "K-Home.dc.html": {
       "h": 800,
@@ -208,6 +208,42 @@
       "w": 1280,
       "x": 0,
       "y": 2800
+    },
+    "H-FirstRun.dc.html": {
+      "h": 800,
+      "page": "floe",
+      "radius": 18,
+      "title": "1 · First run (light)",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "H-Meetings.dc.html": {
+      "h": 800,
+      "page": "floe",
+      "radius": 18,
+      "title": "3 · All meetings (light)",
+      "w": 1280,
+      "x": 2720,
+      "y": 0
+    },
+    "H-Notes.dc.html": {
+      "h": 800,
+      "page": "floe",
+      "radius": 18,
+      "title": "5 · Notes after a meeting (light)",
+      "w": 1280,
+      "x": 1360,
+      "y": 1000
+    },
+    "H-Ask.dc.html": {
+      "h": 800,
+      "page": "floe",
+      "radius": 18,
+      "title": "6 · Ask, with sources (dark)",
+      "w": 1280,
+      "x": 2720,
+      "y": 1000
     }
   },
   "createdOnFiles": {
@@ -216,7 +252,7 @@
   },
   "designSystems": [],
   "launch": {
-    "page": "ideas3",
+    "page": "floe",
     "view": "canvas"
   },
   "noteOrder": [
@@ -241,7 +277,8 @@
     "t-l",
     "n-h",
     "n-k",
-    "n-l"
+    "n-l",
+    "n-r3"
   ],
   "notes": {
     "n-a": {
@@ -378,9 +415,9 @@
     },
     "t-h": {
       "kind": "title1",
-      "maxW": 2640,
-      "page": "ideas3",
-      "text": "H · Floe",
+      "maxW": 4000,
+      "page": "floe",
+      "text": "H · Floe · key screens",
       "x": 0,
       "y": -300
     },
@@ -402,11 +439,11 @@
     },
     "n-h": {
       "fill": "blue",
-      "page": "ideas3",
+      "page": "floe",
       "w": 420,
-      "x": 2720,
+      "x": 4080,
       "y": 0,
-      "text": "D made simpler and more alive. No panels and no painted glow: a calm page, one sentence, and the pup on its ice floe over the water. During a meeting the pup wakes and the water line moves with the voices. The capsule is the only glass on screen, and the water gives it its colour.\n\nTrade-off: a small scene sits at the bottom of every screen, so it has to stay quiet enough to live with all day."
+      "text": "The chosen direction, as six screens.\n\nTop row: first run, home, and the list of meetings as a glass sheet. Bottom row: during a meeting, the notes afterwards, and an answer with its sources.\n\nThe pup is the status: asleep when nothing is listening, awake during a meeting, holding the notes after it, holding the shield on first run. The capsule and the two sheets are the only glass."
     },
     "n-k": {
       "fill": "green",
@@ -423,6 +460,14 @@
       "x": 1360,
       "y": 2800,
       "text": "The least on screen. A plain page, one sentence, and the pup asleep on top of the glass capsule. The capsule is the whole app: search, ask, start, stop.\n\nTrade-off: the quietest and the easiest to build, with the least spectacle."
+    },
+    "n-r3": {
+      "fill": "blue",
+      "page": "ideas3",
+      "w": 420,
+      "x": 0,
+      "y": 0,
+      "text": "H · Floe was chosen on 24 November. Its screens moved to the page \"H · Floe\"."
     }
   },
   "order": [
@@ -448,7 +493,11 @@
     "H-Live.dc.html",
     "K-Home.dc.html",
     "K-States.dc.html",
-    "L-Home.dc.html"
+    "L-Home.dc.html",
+    "H-FirstRun.dc.html",
+    "H-Meetings.dc.html",
+    "H-Notes.dc.html",
+    "H-Ask.dc.html"
   ],
   "pages": [
     {
@@ -466,6 +515,10 @@
     {
       "id": "ideas3",
       "name": "Round 3"
+    },
+    {
+      "id": "floe",
+      "name": "H · Floe"
     }
   ],
   "title": "Seal App Redesign"
