@@ -164,24 +164,6 @@
       "x": 1360,
       "y": 1840
     },
-    "H-Home.dc.html": {
-      "h": 800,
-      "page": "floe",
-      "radius": 18,
-      "title": "2 · Home (light)",
-      "w": 1280,
-      "x": 1360,
-      "y": 0
-    },
-    "H-Live.dc.html": {
-      "h": 800,
-      "page": "floe",
-      "radius": 18,
-      "title": "4 · During a meeting (dark)",
-      "w": 1280,
-      "x": 0,
-      "y": 1000
-    },
     "K-Home.dc.html": {
       "h": 800,
       "page": "ideas3",
@@ -209,40 +191,121 @@
       "x": 0,
       "y": 2800
     },
-    "H-FirstRun.dc.html": {
+    "N-FirstRun-light.dc.html": {
       "h": 800,
       "page": "floe",
-      "radius": 18,
+      "radius": 26,
       "title": "1 · First run (light)",
       "w": 1280,
       "x": 0,
       "y": 0
     },
-    "H-Meetings.dc.html": {
+    "N-Home-light.dc.html": {
       "h": 800,
       "page": "floe",
-      "radius": 18,
+      "radius": 26,
+      "title": "2 · Home (light)",
+      "w": 1280,
+      "x": 1360,
+      "y": 0
+    },
+    "N-Meetings-light.dc.html": {
+      "h": 800,
+      "page": "floe",
+      "radius": 26,
       "title": "3 · All meetings (light)",
       "w": 1280,
       "x": 2720,
       "y": 0
     },
-    "H-Notes.dc.html": {
+    "N-Live-light.dc.html": {
       "h": 800,
       "page": "floe",
-      "radius": 18,
+      "radius": 26,
+      "title": "4 · During a meeting (light)",
+      "w": 1280,
+      "x": 0,
+      "y": 1000
+    },
+    "N-Notes-light.dc.html": {
+      "h": 800,
+      "page": "floe",
+      "radius": 26,
       "title": "5 · Notes after a meeting (light)",
       "w": 1280,
       "x": 1360,
       "y": 1000
     },
-    "H-Ask.dc.html": {
+    "N-Ask-light.dc.html": {
       "h": 800,
       "page": "floe",
-      "radius": 18,
+      "radius": 26,
+      "title": "6 · Ask, with sources (light)",
+      "w": 1280,
+      "x": 2720,
+      "y": 1000
+    },
+    "N-FirstRun-dark.dc.html": {
+      "h": 800,
+      "page": "floe",
+      "radius": 26,
+      "title": "1 · First run (dark)",
+      "w": 1280,
+      "x": 0,
+      "y": 2300
+    },
+    "N-Home-dark.dc.html": {
+      "h": 800,
+      "page": "floe",
+      "radius": 26,
+      "title": "2 · Home (dark)",
+      "w": 1280,
+      "x": 1360,
+      "y": 2300
+    },
+    "N-Meetings-dark.dc.html": {
+      "h": 800,
+      "page": "floe",
+      "radius": 26,
+      "title": "3 · All meetings (dark)",
+      "w": 1280,
+      "x": 2720,
+      "y": 2300
+    },
+    "N-Live-dark.dc.html": {
+      "h": 800,
+      "page": "floe",
+      "radius": 26,
+      "title": "4 · During a meeting (dark)",
+      "w": 1280,
+      "x": 0,
+      "y": 3300
+    },
+    "N-Notes-dark.dc.html": {
+      "h": 800,
+      "page": "floe",
+      "radius": 26,
+      "title": "5 · Notes after a meeting (dark)",
+      "w": 1280,
+      "x": 1360,
+      "y": 3300
+    },
+    "N-Ask-dark.dc.html": {
+      "h": 800,
+      "page": "floe",
+      "radius": 26,
       "title": "6 · Ask, with sources (dark)",
       "w": 1280,
       "x": 2720,
+      "y": 3300
+    },
+    "N-Details.dc.html": {
+      "h": 940,
+      "page": "floe",
+      "radius": 18,
+      "title": "Close-ups · real glass at 2×",
+      "w": 1280,
+      "x": 4080,
       "y": 1000
     }
   },
@@ -278,7 +341,9 @@
     "n-h",
     "n-k",
     "n-l",
-    "n-r3"
+    "n-r3",
+    "t-hd",
+    "n-h2"
   ],
   "notes": {
     "n-a": {
@@ -417,7 +482,7 @@
       "kind": "title1",
       "maxW": 4000,
       "page": "floe",
-      "text": "H · Floe · key screens",
+      "text": "H · Floe · real Liquid Glass",
       "x": 0,
       "y": -300
     },
@@ -443,7 +508,7 @@
       "w": 420,
       "x": 4080,
       "y": 0,
-      "text": "The chosen direction, as six screens.\n\nTop row: first run, home, and the list of meetings as a glass sheet. Bottom row: during a meeting, the notes afterwards, and an answer with its sources.\n\nThe pup is the status: asleep when nothing is listening, awake during a meeting, holding the notes after it, holding the shield on first run. The capsule and the two sheets are the only glass."
+      "text": "These are photographs of a real Mac window, not drawings. The capsule, the buttons at the top and the two sheets are the system's own Liquid Glass, and every icon is an SF Symbol.\n\nChanged since the first drafts: the full Seal mark with its whiskers; the status line moved under the pup, so the ice edge can never cut through it; the floe sits fully in the water; the Ask switch is neutral instead of system blue; the back button lines up with the window's own buttons; and when a sheet opens, the page moves over as it is, without shrinking."
     },
     "n-k": {
       "fill": "green",
@@ -468,6 +533,22 @@
       "x": 0,
       "y": 0,
       "text": "H · Floe was chosen on 24 November. Its screens moved to the page \"H · Floe\"."
+    },
+    "t-hd": {
+      "kind": "title1",
+      "maxW": 4000,
+      "page": "floe",
+      "text": "The same six, in dark",
+      "x": 0,
+      "y": 2000
+    },
+    "n-h2": {
+      "fill": "gray",
+      "page": "floe",
+      "w": 420,
+      "x": 4540,
+      "y": 0,
+      "text": "You can open this window yourself and watch the glass react: run redesign/prototype/run.sh in the design branch. Arrow keys change the screen, D switches light and dark.\n\nIt is a picture you can click through, not the app: nothing records. macOS draws glass like this only in the window you are working in; behind other windows it goes flat, in every app."
     }
   },
   "order": [
@@ -489,15 +570,22 @@
     "R4-Home.dc.html",
     "R5-Answers.dc.html",
     "R6-Avoid.dc.html",
-    "H-Home.dc.html",
-    "H-Live.dc.html",
     "K-Home.dc.html",
     "K-States.dc.html",
     "L-Home.dc.html",
-    "H-FirstRun.dc.html",
-    "H-Meetings.dc.html",
-    "H-Notes.dc.html",
-    "H-Ask.dc.html"
+    "N-FirstRun-light.dc.html",
+    "N-Home-light.dc.html",
+    "N-Meetings-light.dc.html",
+    "N-Live-light.dc.html",
+    "N-Notes-light.dc.html",
+    "N-Ask-light.dc.html",
+    "N-FirstRun-dark.dc.html",
+    "N-Home-dark.dc.html",
+    "N-Meetings-dark.dc.html",
+    "N-Live-dark.dc.html",
+    "N-Notes-dark.dc.html",
+    "N-Ask-dark.dc.html",
+    "N-Details.dc.html"
   ],
   "pages": [
     {
