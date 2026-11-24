@@ -2,45 +2,471 @@
   "v": 3,
   "attachments": {},
   "boards": {
-    "A-Home.dc.html": { "h": 800, "page": "directions", "radius": 18, "title": "A · Sealed Glass · Home (light)", "w": 1280, "x": 1360, "y": 1400 },
-    "B-Home.dc.html": { "h": 800, "page": "directions", "radius": 18, "title": "B · Instrument · Home (light)", "w": 1280, "x": 1360, "y": 2800 },
-    "B-Meeting.dc.html": { "h": 800, "page": "directions", "radius": 18, "title": "B · Instrument · Meeting (dark)", "w": 1280, "x": 0, "y": 2800 },
-    "C-Home.dc.html": { "h": 800, "page": "directions", "radius": 18, "title": "C · Polar · Home (dark)", "w": 1280, "x": 1360, "y": 4200 },
-    "C-Meeting.dc.html": { "h": 800, "page": "directions", "radius": 18, "title": "C · Polar · Meeting (light)", "w": 1280, "x": 0, "y": 4200 },
-    "Main.dc.html": { "h": 800, "page": "directions", "radius": 18, "title": "A · Sealed Glass · Meeting (dark)", "w": 1280, "x": 0, "y": 1400 },
-    "Today.dc.html": { "h": 800, "page": "directions", "radius": 18, "title": "Today · Seal 1.6", "w": 1280, "x": 0, "y": 0 },
-    "D-Meeting.dc.html": { "h": 800, "page": "ideas", "radius": 18, "title": "D · Polar Glass · Meeting (dark)", "w": 1280, "x": 0, "y": 0 },
-    "D-Home.dc.html": { "h": 800, "page": "ideas", "radius": 18, "title": "D · Polar Glass · Home (light)", "w": 1280, "x": 1360, "y": 0 },
-    "E-Clear.dc.html": { "h": 800, "page": "ideas", "radius": 18, "title": "E · Clear · One sheet of glass", "w": 1280, "x": 0, "y": 1400 },
-    "F-Island.dc.html": { "h": 800, "page": "ideas", "radius": 18, "title": "F · Island · The app is one capsule", "w": 1280, "x": 0, "y": 2800 },
-    "G-Companion.dc.html": { "h": 800, "page": "ideas", "radius": 18, "title": "G · Companion · A slim window beside your call", "w": 1280, "x": 0, "y": 4200 }
+    "A-Home.dc.html": {
+      "h": 800,
+      "page": "directions",
+      "radius": 18,
+      "title": "A · Sealed Glass · Home (light)",
+      "w": 1280,
+      "x": 1360,
+      "y": 1400
+    },
+    "B-Home.dc.html": {
+      "h": 800,
+      "page": "directions",
+      "radius": 18,
+      "title": "B · Instrument · Home (light)",
+      "w": 1280,
+      "x": 1360,
+      "y": 2800
+    },
+    "B-Meeting.dc.html": {
+      "h": 800,
+      "page": "directions",
+      "radius": 18,
+      "title": "B · Instrument · Meeting (dark)",
+      "w": 1280,
+      "x": 0,
+      "y": 2800
+    },
+    "C-Home.dc.html": {
+      "h": 800,
+      "page": "directions",
+      "radius": 18,
+      "title": "C · Polar · Home (dark)",
+      "w": 1280,
+      "x": 1360,
+      "y": 4200
+    },
+    "C-Meeting.dc.html": {
+      "h": 800,
+      "page": "directions",
+      "radius": 18,
+      "title": "C · Polar · Meeting (light)",
+      "w": 1280,
+      "x": 0,
+      "y": 4200
+    },
+    "Main.dc.html": {
+      "h": 800,
+      "page": "directions",
+      "radius": 18,
+      "title": "A · Sealed Glass · Meeting (dark)",
+      "w": 1280,
+      "x": 0,
+      "y": 1400
+    },
+    "Today.dc.html": {
+      "h": 800,
+      "page": "directions",
+      "radius": 18,
+      "title": "Today · Seal 1.6",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "D-Meeting.dc.html": {
+      "h": 800,
+      "page": "ideas",
+      "radius": 18,
+      "title": "D · Polar Glass · Meeting (dark)",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "D-Home.dc.html": {
+      "h": 800,
+      "page": "ideas",
+      "radius": 18,
+      "title": "D · Polar Glass · Home (light)",
+      "w": 1280,
+      "x": 1360,
+      "y": 0
+    },
+    "E-Clear.dc.html": {
+      "h": 800,
+      "page": "ideas",
+      "radius": 18,
+      "title": "E · Clear · One sheet of glass",
+      "w": 1280,
+      "x": 0,
+      "y": 1400
+    },
+    "F-Island.dc.html": {
+      "h": 800,
+      "page": "ideas",
+      "radius": 18,
+      "title": "F · Island · The app is one capsule",
+      "w": 1280,
+      "x": 0,
+      "y": 2800
+    },
+    "G-Companion.dc.html": {
+      "h": 800,
+      "page": "ideas",
+      "radius": 18,
+      "title": "G · Companion · A slim window beside your call",
+      "w": 1280,
+      "x": 0,
+      "y": 4200
+    },
+    "R1-Glass.dc.html": {
+      "h": 820,
+      "page": "research",
+      "radius": 18,
+      "title": "Research 1 · Glass floats, content stays solid",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "R2-Presence.dc.html": {
+      "h": 820,
+      "page": "research",
+      "radius": 18,
+      "title": "Research 2 · A presence, not a sparkle",
+      "w": 1280,
+      "x": 1360,
+      "y": 0
+    },
+    "R3-Recording.dc.html": {
+      "h": 820,
+      "page": "research",
+      "radius": 18,
+      "title": "Research 3 · While recording",
+      "w": 1280,
+      "x": 0,
+      "y": 920
+    },
+    "R4-Home.dc.html": {
+      "h": 820,
+      "page": "research",
+      "radius": 18,
+      "title": "Research 4 · A home that says one thing",
+      "w": 1280,
+      "x": 1360,
+      "y": 920
+    },
+    "R5-Answers.dc.html": {
+      "h": 820,
+      "page": "research",
+      "radius": 18,
+      "title": "Research 5 · Answers you can check",
+      "w": 1280,
+      "x": 0,
+      "y": 1840
+    },
+    "R6-Avoid.dc.html": {
+      "h": 820,
+      "page": "research",
+      "radius": 18,
+      "title": "Research 6 · What to avoid",
+      "w": 1280,
+      "x": 1360,
+      "y": 1840
+    },
+    "H-Home.dc.html": {
+      "h": 800,
+      "page": "ideas3",
+      "radius": 18,
+      "title": "H · Floe · Home (light)",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "H-Live.dc.html": {
+      "h": 800,
+      "page": "ideas3",
+      "radius": 18,
+      "title": "H · Floe · During a meeting (dark)",
+      "w": 1280,
+      "x": 1360,
+      "y": 0
+    },
+    "K-Home.dc.html": {
+      "h": 800,
+      "page": "ideas3",
+      "radius": 18,
+      "title": "K · Globe · Home (light)",
+      "w": 1280,
+      "x": 0,
+      "y": 1400
+    },
+    "K-States.dc.html": {
+      "h": 380,
+      "page": "ideas3",
+      "radius": 18,
+      "title": "K · Globe · Four states",
+      "w": 1280,
+      "x": 1360,
+      "y": 1400
+    },
+    "L-Home.dc.html": {
+      "h": 800,
+      "page": "ideas3",
+      "radius": 18,
+      "title": "L · Perch · Home (dark)",
+      "w": 1280,
+      "x": 0,
+      "y": 2800
+    }
   },
-  "createdOnFiles": { "at": "2026-11-24T20:22:48Z", "v": 1 },
+  "createdOnFiles": {
+    "at": "2026-11-24T20:22:48Z",
+    "v": 1
+  },
   "designSystems": [],
-  "launch": { "view": "canvas", "page": "ideas" },
-  "noteOrder": ["t-today", "t-a", "t-b", "t-c", "n-today", "n-a", "n-b", "n-c", "t-d", "t-e", "t-f", "t-g", "n-d", "n-e", "n-f", "n-g"],
-  "notes": {
-    "n-a": { "fill": "green", "page": "directions", "text": "The website's night-forest world, brought into the app with real glass. Familiar three-pane layout, calmer and lighter.\n\nTrade-off: safest and most on-brand, but the least new.", "w": 420, "x": 2720, "y": 1400 },
-    "n-b": { "fill": "gray", "page": "directions", "text": "A precision instrument. Graphite, one lime signal, mono readouts. No sidebar: a command bar navigates, and every meeting is a timeline you can scrub.\n\nTrade-off: the most distinctive and fastest for power users, but it needs care to stay friendly for everyone.", "w": 420, "x": 2720, "y": 2800 },
-    "n-c": { "fill": "blue", "page": "directions", "text": "Ice-clear and calm, like the pup's home. One centred column, big type, and one glass capsule that does everything.\n\nTrade-off: the simplest for anyone, but the transcript and the meeting list stay out of sight until asked for.", "w": 420, "x": 2720, "y": 4200 },
-    "n-today": { "fill": "gray", "page": "directions", "text": "Where we start. Three dense columns at one visual weight, 13pt type, and the AI tucked into a bar at the bottom.\n\nThe audit also found: about 25 actions hidden behind \"/\", seven ways to start a recording, no real home screen, and an onboarding that is one wall of text.", "w": 420, "x": 1360, "y": 0 },
-    "t-a": { "kind": "title1", "maxW": 2640, "page": "directions", "text": "A · Sealed Glass", "w": 240, "x": 0, "y": 1100 },
-    "t-b": { "kind": "title1", "maxW": 2640, "page": "directions", "text": "B · Instrument", "w": 240, "x": 0, "y": 2500 },
-    "t-c": { "kind": "title1", "maxW": 2640, "page": "directions", "text": "C · Polar", "w": 240, "x": 0, "y": 3900 },
-    "t-today": { "kind": "title1", "maxW": 1280, "page": "directions", "text": "Today", "w": 240, "x": 0, "y": -300 },
-    "t-d": { "kind": "title1", "maxW": 2640, "page": "ideas", "text": "D · Polar Glass", "x": 0, "y": -300 },
-    "t-e": { "kind": "title1", "maxW": 1280, "page": "ideas", "text": "E · Clear", "x": 0, "y": 1100 },
-    "t-f": { "kind": "title1", "maxW": 1280, "page": "ideas", "text": "F · Island", "x": 0, "y": 2500 },
-    "t-g": { "kind": "title1", "maxW": 1280, "page": "ideas", "text": "G · Companion", "x": 0, "y": 3900 },
-    "n-d": { "fill": "blue", "page": "ideas", "text": "A and C fused, in real Liquid Glass. C's single column, big type and horizon; A's glass, now floating over a soft aurora so it has light to bend. The meeting list and the transcript are glass sheets that slide in and tuck away.\n\nTrade-off: the natural next step from what you liked, and the least surprising of the four.", "w": 420, "x": 2720, "y": 0 },
-    "n-e": { "fill": "gray", "page": "ideas", "text": "The whole window is one sheet of frosted glass. Your desktop glows softly through it and there are no panels inside. The most glass of the four.\n\nTrade-off: the look depends on the wallpaper behind it, so the frost has to be strong enough to keep text easy to read.", "w": 420, "x": 1360, "y": 1400 },
-    "n-f": { "fill": "green", "page": "ideas", "text": "The app shrinks to one glass capsule that lives on your screen. It rests, it listens, it answers, and it grows into the full notes only when you want to read.\n\nTrade-off: the most futuristic and the simplest to start, but the biggest change to build and to learn.", "w": 420, "x": 1360, "y": 2800 },
-    "n-g": { "fill": "orange", "page": "ideas", "text": "A slim, phone-simple window that sits beside your call. One column, one big button. Before, during and after a meeting are the same narrow screen.\n\nTrade-off: the friendliest for anyone; long notes and the transcript feel tight until the window is widened.", "w": 420, "x": 1360, "y": 4200 }
+  "launch": {
+    "page": "ideas3",
+    "view": "canvas"
   },
-  "order": ["Today.dc.html", "Main.dc.html", "A-Home.dc.html", "B-Meeting.dc.html", "B-Home.dc.html", "C-Meeting.dc.html", "C-Home.dc.html", "D-Meeting.dc.html", "D-Home.dc.html", "E-Clear.dc.html", "F-Island.dc.html", "G-Companion.dc.html"],
+  "noteOrder": [
+    "t-today",
+    "t-a",
+    "t-b",
+    "t-c",
+    "n-today",
+    "n-a",
+    "n-b",
+    "n-c",
+    "t-d",
+    "t-e",
+    "t-f",
+    "t-g",
+    "n-d",
+    "n-e",
+    "n-f",
+    "n-g",
+    "t-h",
+    "t-k",
+    "t-l",
+    "n-h",
+    "n-k",
+    "n-l"
+  ],
+  "notes": {
+    "n-a": {
+      "fill": "green",
+      "page": "directions",
+      "text": "The website's night-forest world, brought into the app with real glass. Familiar three-pane layout, calmer and lighter.\n\nTrade-off: safest and most on-brand, but the least new.",
+      "w": 420,
+      "x": 2720,
+      "y": 1400
+    },
+    "n-b": {
+      "fill": "gray",
+      "page": "directions",
+      "text": "A precision instrument. Graphite, one lime signal, mono readouts. No sidebar: a command bar navigates, and every meeting is a timeline you can scrub.\n\nTrade-off: the most distinctive and fastest for power users, but it needs care to stay friendly for everyone.",
+      "w": 420,
+      "x": 2720,
+      "y": 2800
+    },
+    "n-c": {
+      "fill": "blue",
+      "page": "directions",
+      "text": "Ice-clear and calm, like the pup's home. One centred column, big type, and one glass capsule that does everything.\n\nTrade-off: the simplest for anyone, but the transcript and the meeting list stay out of sight until asked for.",
+      "w": 420,
+      "x": 2720,
+      "y": 4200
+    },
+    "n-today": {
+      "fill": "gray",
+      "page": "directions",
+      "text": "Where we start. Three dense columns at one visual weight, 13pt type, and the AI tucked into a bar at the bottom.\n\nThe audit also found: about 25 actions hidden behind \"/\", seven ways to start a recording, no real home screen, and an onboarding that is one wall of text.",
+      "w": 420,
+      "x": 1360,
+      "y": 0
+    },
+    "t-a": {
+      "kind": "title1",
+      "maxW": 2640,
+      "page": "directions",
+      "text": "A · Sealed Glass",
+      "w": 240,
+      "x": 0,
+      "y": 1100
+    },
+    "t-b": {
+      "kind": "title1",
+      "maxW": 2640,
+      "page": "directions",
+      "text": "B · Instrument",
+      "w": 240,
+      "x": 0,
+      "y": 2500
+    },
+    "t-c": {
+      "kind": "title1",
+      "maxW": 2640,
+      "page": "directions",
+      "text": "C · Polar",
+      "w": 240,
+      "x": 0,
+      "y": 3900
+    },
+    "t-today": {
+      "kind": "title1",
+      "maxW": 1280,
+      "page": "directions",
+      "text": "Today",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "t-d": {
+      "kind": "title1",
+      "maxW": 2640,
+      "page": "ideas",
+      "text": "D · Polar Glass",
+      "x": 0,
+      "y": -300
+    },
+    "t-e": {
+      "kind": "title1",
+      "maxW": 1280,
+      "page": "ideas",
+      "text": "E · Clear",
+      "x": 0,
+      "y": 1100
+    },
+    "t-f": {
+      "kind": "title1",
+      "maxW": 1280,
+      "page": "ideas",
+      "text": "F · Island",
+      "x": 0,
+      "y": 2500
+    },
+    "t-g": {
+      "kind": "title1",
+      "maxW": 1280,
+      "page": "ideas",
+      "text": "G · Companion",
+      "x": 0,
+      "y": 3900
+    },
+    "n-d": {
+      "fill": "blue",
+      "page": "ideas",
+      "text": "A and C fused, in real Liquid Glass. C's single column, big type and horizon; A's glass, now floating over a soft aurora so it has light to bend. The meeting list and the transcript are glass sheets that slide in and tuck away.\n\nTrade-off: the natural next step from what you liked, and the least surprising of the four.",
+      "w": 420,
+      "x": 2720,
+      "y": 0
+    },
+    "n-e": {
+      "fill": "gray",
+      "page": "ideas",
+      "text": "The whole window is one sheet of frosted glass. Your desktop glows softly through it and there are no panels inside. The most glass of the four.\n\nTrade-off: the look depends on the wallpaper behind it, so the frost has to be strong enough to keep text easy to read.",
+      "w": 420,
+      "x": 1360,
+      "y": 1400
+    },
+    "n-f": {
+      "fill": "green",
+      "page": "ideas",
+      "text": "The app shrinks to one glass capsule that lives on your screen. It rests, it listens, it answers, and it grows into the full notes only when you want to read.\n\nTrade-off: the most futuristic and the simplest to start, but the biggest change to build and to learn.",
+      "w": 420,
+      "x": 1360,
+      "y": 2800
+    },
+    "n-g": {
+      "fill": "orange",
+      "page": "ideas",
+      "text": "A slim, phone-simple window that sits beside your call. One column, one big button. Before, during and after a meeting are the same narrow screen.\n\nTrade-off: the friendliest for anyone; long notes and the transcript feel tight until the window is widened.",
+      "w": 420,
+      "x": 1360,
+      "y": 4200
+    },
+    "t-h": {
+      "kind": "title1",
+      "maxW": 2640,
+      "page": "ideas3",
+      "text": "H · Floe",
+      "x": 0,
+      "y": -300
+    },
+    "t-k": {
+      "kind": "title1",
+      "maxW": 2640,
+      "page": "ideas3",
+      "text": "K · Globe",
+      "x": 0,
+      "y": 1100
+    },
+    "t-l": {
+      "kind": "title1",
+      "maxW": 1280,
+      "page": "ideas3",
+      "text": "L · Perch",
+      "x": 0,
+      "y": 2500
+    },
+    "n-h": {
+      "fill": "blue",
+      "page": "ideas3",
+      "w": 420,
+      "x": 2720,
+      "y": 0,
+      "text": "D made simpler and more alive. No panels and no painted glow: a calm page, one sentence, and the pup on its ice floe over the water. During a meeting the pup wakes and the water line moves with the voices. The capsule is the only glass on screen, and the water gives it its colour.\n\nTrade-off: a small scene sits at the bottom of every screen, so it has to stay quiet enough to live with all day."
+    },
+    "n-k": {
+      "fill": "green",
+      "page": "ideas3",
+      "w": 420,
+      "x": 1360,
+      "y": 1840,
+      "text": "One object does everything. The pup lives inside a glass globe in the middle of the window. Pressing the globe starts a meeting, a lime ring shows it listening, and when you stop it presses into the Seal mark.\n\nTrade-off: the most memorable and the easiest to explain, but also the most toy-like. A lawyer or a clinician may want it calmer."
+    },
+    "n-l": {
+      "fill": "gray",
+      "page": "ideas3",
+      "w": 420,
+      "x": 1360,
+      "y": 2800,
+      "text": "The least on screen. A plain page, one sentence, and the pup asleep on top of the glass capsule. The capsule is the whole app: search, ask, start, stop.\n\nTrade-off: the quietest and the easiest to build, with the least spectacle."
+    }
+  },
+  "order": [
+    "Today.dc.html",
+    "Main.dc.html",
+    "A-Home.dc.html",
+    "B-Meeting.dc.html",
+    "B-Home.dc.html",
+    "C-Meeting.dc.html",
+    "C-Home.dc.html",
+    "D-Meeting.dc.html",
+    "D-Home.dc.html",
+    "E-Clear.dc.html",
+    "F-Island.dc.html",
+    "G-Companion.dc.html",
+    "R1-Glass.dc.html",
+    "R2-Presence.dc.html",
+    "R3-Recording.dc.html",
+    "R4-Home.dc.html",
+    "R5-Answers.dc.html",
+    "R6-Avoid.dc.html",
+    "H-Home.dc.html",
+    "H-Live.dc.html",
+    "K-Home.dc.html",
+    "K-States.dc.html",
+    "L-Home.dc.html"
+  ],
   "pages": [
-    { "id": "directions", "name": "Directions" },
-    { "id": "ideas", "name": "More ideas" }
+    {
+      "id": "directions",
+      "name": "Directions"
+    },
+    {
+      "id": "ideas",
+      "name": "More ideas"
+    },
+    {
+      "id": "research",
+      "name": "Research"
+    },
+    {
+      "id": "ideas3",
+      "name": "Round 3"
+    }
   ],
   "title": "Seal App Redesign"
 }
