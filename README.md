@@ -27,6 +27,8 @@ listed so you can check it with any network monitor.
 
 - [Seal vs Granola](https://sealformac.com/granola-alternative/)
 - [Seal vs Otter.ai](https://sealformac.com/otter-ai-alternative/)
+- [Seal vs Fathom](https://sealformac.com/fathom-alternative/)
+- [Seal vs Fireflies](https://sealformac.com/fireflies-alternative/)
 - [AI meeting notes without a bot in the call](https://sealformac.com/meeting-notes-without-bots/)
 - [Local, offline meeting notes on Mac](https://sealformac.com/local-meeting-notes-mac/)
 

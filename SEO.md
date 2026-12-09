@@ -227,6 +227,6 @@ Two things go stale and will quietly undermine the pages:
 
 1. **`softwareVersion` in the homepage schema** — currently `0.21`. Bump it
    with each release, or drop the field.
-2. **Competitor pricing** in the two comparison tables. Both are captioned
+2. **Competitor pricing** in the comparison tables (Granola, Otter: August 2026; Fathom, Fireflies: December 2026). Both are captioned
    "checked August 2026". Re-check every few months and move the date, or the
    captions become a liability rather than a credibility marker.
