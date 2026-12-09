@@ -98,10 +98,20 @@ final class MLXEngineIdleUnloadTests: XCTestCase {
                      "is blocked until", "can move ahead after", "depends on"]
         let times = ["Monday", "the next sprint", "the board meeting", "the end of the month",
                      "the design sign-off", "Thursday's call"]
-        return (0..<count).map { i in
-            String(format: "[%02d:%02d] %@: I think %@ %@ %@, and we agreed to check item %d again with %d people.",
-                   i / 4, (i % 4) * 15, speakers[i % speakers.count], subjects[i % subjects.count],
-                   verbs[(i / 3) % verbs.count], times[(i / 7) % times.count], i + 1, i % 9 + 2)
-        }.joined(separator: "\n")
+        // Each argument is its own typed value: as one expression, Swift 6.3
+        // (Xcode 26.6) gives up type-checking the call.
+        let lines: [String] = (0..<count).map { (i: Int) -> String in
+            let hour: Int = i / 4
+            let minute: Int = (i % 4) * 15
+            let speaker: String = speakers[i % speakers.count]
+            let subject: String = subjects[i % subjects.count]
+            let verb: String = verbs[(i / 3) % verbs.count]
+            let time: String = times[(i / 7) % times.count]
+            let item: Int = i + 1
+            let people: Int = i % 9 + 2
+            return String(format: "[%02d:%02d] %@: I think %@ %@ %@, and we agreed to check item %d again with %d people.",
+                          hour, minute, speaker, subject, verb, time, item, people)
+        }
+        return lines.joined(separator: "\n")
     }
 }
