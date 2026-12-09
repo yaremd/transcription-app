@@ -1,6 +1,46 @@
 # SEO: what's done, and what only you can do
 
-Last updated 13 August 2026.
+Last updated 9 December 2026.
+
+## December 2026 status
+
+**Visibility check (9 Dec):** a web search for "sealformac.com Seal meeting
+notes Mac" returns nothing from the site; competitors (Talat, HyNote, Epilude,
+Speechmark, Summit) own "private on-device meeting notes Mac". Four months in,
+the site is not ranking even for its own name. "Seal" alone is an ambiguous
+word, so the homepage title now leads with **"Seal for Mac"**, a token we can
+actually own. Part 2 below (listings, launches) is still the main lever and
+is mostly still undone.
+
+**Shipped in this round:**
+
+- **Analytics on every page.** PostHog used to run on the homepage only, so
+  the five SEO landing pages — the pages search traffic lands on — were
+  invisible, and their download buttons uncounted. It now lives in
+  `docs/analytics.js`, loaded by every page. Events are listed at the top of
+  that file: page views (with referrer and UTM), `download_clicked` (with
+  `page` and `placement`), `outbound_clicked`, `cta_clicked`, `faq_opened`,
+  `scroll_depth`, `page_not_found`. The privacy page was updated to match.
+- **Real download counts:** `scripts/download-stats.sh` prints GitHub's
+  per-release DMG counts. Note they include Sparkle auto-updates (the appcast
+  points at the same asset) and your own test installs.
+- **`README.md`** — the GitHub repo had none. It is now a keyword-rich page
+  linking to every page on the site: the strongest backlink we control.
+- **IndexNow:** key file `docs/86b8216074598b62170e4dbe1cd9df6e.txt` and
+  `scripts/indexnow.sh`. After a deploy, run it to have Bing (and so ChatGPT
+  search and DuckDuckGo) recrawl in hours.
+- Homepage schema `screenshot` now points at a real app screenshot; sitemap
+  `lastmod` updated.
+
+**Known analytics limit:** persistence is `memory` (no cookies), so every page
+load is a new anonymous visitor — "unique users" in PostHog equals page views,
+and a visitor who reads `/granola-alternative/` then downloads from `/` counts
+as two. To fix it without cookies: enable *Cookieless server hash mode* in the
+PostHog project settings, then set `COOKIELESS = true` in `docs/analytics.js`.
+
+**Useful PostHog insights to build:** downloads by `page` × `placement`;
+page views by `$referring_domain` and `utm_source`; landing-page funnel
+`$pageview` → `scroll_depth 50` → `download_clicked` filtered by `page`.
 
 The site now has the technical and content foundation to rank. The rest is
 off-page work — links, listings, and mentions — which no amount of code can
