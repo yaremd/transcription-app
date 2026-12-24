@@ -1,0 +1,41 @@
+# Seal downloads
+
+Updated 2026-12-24. **193** in all, – in 7 days, – in 30 days.
+
+The growth chart appears after the second daily snapshot.
+
+| Version | Released | New downloads | Updates | 7 days | 30 days |
+|---|---|--:|--:|--:|--:|
+| v1.6 | 2026-11-24 | 40 with updates |  | – | – |
+| v1.5 | 2026-10-14 | 13 with updates |  | – | – |
+| v1.4 | 2026-10-12 | 6 with updates |  | – | – |
+| v1.3 | 2026-10-12 | 5 with updates |  | – | – |
+| v1.2 | 2026-10-12 | 3 with updates |  | – | – |
+| v1.1 | 2026-10-11 | 5 with updates |  | – | – |
+| v1.0 | 2026-08-19 | 33 with updates |  | – | – |
+| v0.24 | 2026-08-13 | 14 with updates |  | – | – |
+| v0.23 | 2026-08-13 | 2 with updates |  | – | – |
+| v0.22 | 2026-08-13 | 4 with updates |  | – | – |
+| v0.21 | 2026-08-12 | 7 with updates |  | – | – |
+| v0.20 | 2026-08-12 | 2 with updates |  | – | – |
+| v0.19 | 2026-08-12 | 3 with updates |  | – | – |
+| v0.18 | 2026-08-11 | 5 with updates |  | – | – |
+| v0.17 | 2026-08-11 | 2 with updates |  | – | – |
+| v0.16 | 2026-08-10 | 3 with updates |  | – | – |
+| v0.15 | 2026-08-07 | 3 with updates |  | – | – |
+| v0.14 | 2026-08-06 | 3 with updates |  | – | – |
+| v0.13 | 2026-08-05 | 3 with updates |  | – | – |
+| v0.12 | 2026-08-05 | 2 with updates |  | – | – |
+| v0.11 | 2026-08-04 | 3 with updates |  | – | – |
+| v0.10 | 2026-08-04 | 2 with updates |  | – | – |
+| v0.9 | 2026-07-31 | 3 with updates |  | – | – |
+| v0.8 | 2026-07-29 | 3 with updates |  | – | – |
+| v0.7 | 2026-07-29 | 2 with updates |  | – | – |
+| v0.6 | 2026-07-29 | 3 with updates |  | – | – |
+| v0.5 | 2026-07-29 | 3 with updates |  | – | – |
+| v0.4 | 2026-07-29 | 3 with updates |  | – | – |
+| v0.3 | 2026-07-29 | 3 with updates |  | – | – |
+| v0.2 | 2026-07-28 | 3 with updates |  | – | – |
+| v0.1 | 2026-07-27 | 7 with updates |  | – | – |
+
+Downloads are files fetched, not people: bots and repeat downloads count too.
