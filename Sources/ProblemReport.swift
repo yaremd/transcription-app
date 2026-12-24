@@ -141,17 +141,22 @@ struct ProblemReport {
     }
 
     /// The exact text that gets sent — rendered in full in the sheet first, so
-    /// nothing about this is a matter of trust.
+    /// nothing about this is a matter of trust. `meeting` is nil when the
+    /// problem isn't about one recording (it came from the Help menu).
     static func text(description: String,
-                     meeting: Meeting,
+                     meeting: Meeting?,
                      diagnostics d: Diagnostics?,
                      environment env: Environment,
                      attachingLog: Bool) -> String {
         var out = "Seal problem report\n===================\n\n"
         out += pair("App", "\(env.appVersion) (\(env.build))")
         out += pair("System", "\(env.system) · \(env.hardware) · \(env.memoryGB) GB")
-        out += pair("Recording", String(format: "%.0f min · language %@ · %d lines",
-                                        meeting.duration / 60, meeting.language, meeting.lines.count))
+        if let meeting {
+            out += pair("Recording", String(format: "%.0f min · language %@ · %d lines",
+                                            meeting.duration / 60, meeting.language, meeting.lines.count))
+        } else {
+            out += pair("About", "Seal in general, not one recording")
+        }
 
         out += "\nWhat went wrong\n---------------\n"
         let said = description.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -179,7 +184,7 @@ struct ProblemReport {
                            d.stalls > 0 ? "\(d.stalls) stalls" : nil].compactMap { $0 }
             out += pair("Errors", trouble.isEmpty ? "none" : trouble.joined(separator: ", "))
             if d.truncated { out += pair("Note", "the log hit its size limit and stops early") }
-        } else {
+        } else if meeting != nil {
             out += "\nTranscription diagnostics\n-------------------------\n"
             out += "No diagnostics log for this recording (it predates them, or was deleted).\n"
         }

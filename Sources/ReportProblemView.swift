@@ -1,32 +1,43 @@
 import AppKit
 import SwiftUI
 
-/// "Report a problem" for one recording.
+/// "Report a problem": for one recording from its Share menu, or for Seal in
+/// general from the Help menu, where a recent recording can be picked.
 ///
 /// Shows the person the entire report before they send it — Seal's whole
 /// promise is that nothing leaves the Mac without them, and a bug report is no
 /// exception. The summary carries counts only; the log that quotes speech is a
 /// separate switch, off by default.
 struct ReportProblemView: View {
-    let meeting: Meeting
+    /// The recording it was opened from; nil when it was opened from Help.
+    var meeting: Meeting? = nil
     @EnvironmentObject private var store: MeetingStore
     @Environment(\.dismiss) private var dismiss
 
     @State private var description = ""
     @State private var attachLog = false
     @State private var diagnostics: ProblemReport.Diagnostics?
-    @State private var loadedLog = false
+    @State private var pickedID: UUID? = nil
     @State private var copied = false
 
     private let environment = ProblemReport.Environment.current()
 
+    /// How far back the Help menu's report offers recordings.
+    private static let recentCount = 8
+
+    /// The recording this report is about, if it is about one.
+    private var subject: Meeting? {
+        meeting ?? store.meetings.first { $0.id == pickedID }
+    }
+
     private var logURL: URL? {
-        let url = store.diagnosticsURL(for: meeting.id)
+        guard let subject else { return nil }
+        let url = store.diagnosticsURL(for: subject.id)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
     private var report: String {
-        ProblemReport.text(description: description, meeting: meeting,
+        ProblemReport.text(description: description, meeting: subject,
                            diagnostics: diagnostics, environment: environment,
                            attachingLog: attachLog && logURL != nil)
     }
@@ -47,6 +58,20 @@ struct ReportProblemView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if meeting == nil && !store.meetings.isEmpty {
+                        Picker("About", selection: $pickedID) {
+                            Text("Seal in general").tag(UUID?.none)
+                            Divider()
+                            ForEach(store.meetings.prefix(Self.recentCount)) { recent in
+                                Text("\(recent.displayTitle), \(recent.date.formatted(date: .abbreviated, time: .shortened))")
+                                    .tag(UUID?.some(recent.id))
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .font(Theme.body)
+                        .help("Picking a recording adds its diagnostics, never its title or words")
+                    }
+
                     VStack(alignment: .leading, spacing: 6) {
                         SectionLabel("What went wrong?")
                         TextEditor(text: $description)
@@ -109,16 +134,19 @@ struct ReportProblemView: View {
         }
         .frame(width: 560, height: 560)
         .background(Theme.background)
-        .task {
-            guard !loadedLog else { return }
-            loadedLog = true
+        .task(id: subject?.id) {
+            // Another recording picked: nothing of the last one may stay.
+            attachLog = false
+            diagnostics = nil
             guard let logURL else { return }
             // Parsed off the main thread: a long meeting's log runs to megabytes.
             let url = logURL
-            diagnostics = await Task.detached(priority: .userInitiated) { () -> ProblemReport.Diagnostics? in
+            let read = await Task.detached(priority: .userInitiated) { () -> ProblemReport.Diagnostics? in
                 guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
                 return ProblemReport.diagnostics(fromLog: text)
             }.value
+            guard !Task.isCancelled else { return }
+            diagnostics = read
         }
     }
 
@@ -131,29 +159,19 @@ struct ReportProblemView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copied = false }
     }
 
-    /// Opens a mail compose window with the report in it. `NSSharingService`
-    /// is what lets an attachment ride along; a `mailto:` URL cannot carry one,
-    /// so without a mail client configured we fall back to the body alone.
+    /// Opens a mail compose window with the report in it. Without a mail client
+    /// the log can't ride along, so its file is shown to be attached by hand.
     private func compose() {
-        var items: [Any] = [report]
-        if attachLog, let logURL { items.append(logURL) }
-        if let service = NSSharingService(named: .composeEmail), service.canPerform(withItems: items) {
-            service.recipients = [Self.reportAddress]
-            service.subject = "Seal problem report — \(environment.appVersion)"
-            service.perform(withItems: items)
-        } else {
-            let subject = "Seal problem report — \(environment.appVersion)"
-            var components = URLComponents(string: "mailto:\(Self.reportAddress)")
-            components?.queryItems = [URLQueryItem(name: "subject", value: subject),
-                                      URLQueryItem(name: "body", value: report)]
-            if let url = components?.url { NSWorkspace.shared.open(url) }
-            if attachLog { revealFiles() }   // so the log can be attached by hand
-        }
+        let log = attachLog ? logURL : nil
+        let attached = DeveloperMail.compose(
+            subject: "Seal problem report — \(environment.appVersion)", body: report, attachment: log)
+        if !attached, log != nil { revealFiles() }
         dismiss()
     }
 
     private func revealFiles() {
-        let audio = store.existingAudioURLs(for: meeting.id)
+        guard let subject else { return }
+        let audio = store.existingAudioURLs(for: subject.id)
         let urls = [logURL, audio.mic, audio.system].compactMap { $0 }
         guard !urls.isEmpty else { return }
         NSWorkspace.shared.activateFileViewerSelecting(urls)
@@ -163,8 +181,4 @@ struct ReportProblemView: View {
         let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
-
-    /// Where reports go. Not a server — a mailbox, so a report is a message
-    /// from a person and never a silent upload.
-    static let reportAddress = "yaremchukdima@gmail.com"
 }
