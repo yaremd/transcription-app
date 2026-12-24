@@ -53,7 +53,7 @@ enum DeveloperMail {
     /// `NSSharingService` is what lets an attachment ride along; a `mailto:`
     /// URL cannot carry one, so without a mail client configured this falls
     /// back to the text alone and returns false.
-    @discardableResult
+    @MainActor @discardableResult
     static func compose(subject: String, body: String, attachment: URL? = nil) -> Bool {
         var items: [Any] = [body]
         if let attachment { items.append(attachment) }
