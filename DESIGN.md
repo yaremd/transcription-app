@@ -109,6 +109,9 @@ real document app runs 15–17pt on a 480–700pt measure. Side panels (transcri
   an outlined amber star and quieter text, below the user's filled ★; clicking the star keeps it as the
   user's own. The notes model reads both as IMPORTANT. One of a kind per 90s, none within 20s of another
   star, 40 a meeting (`autoStars`, on by default).
+- Feedback card: `FeedbackCard` — one question at the foot of the sidebar, asked once after the third finished
+  meeting (`Feedback.shouldAsk`): a `surfacePanel` with two compact quiet buttons and a ✕, never a sheet and never
+  while recording. Any click ends it for good; both answers lead to an email the user sends.
 - Chips: `TagChip` (dot + 11pt label + optional ✕).
 - Icon buttons: `.buttonStyle(.plain)`, 11pt SF Symbol, `.secondary` — and always a `.help()` tooltip.
 - Icon menus: `Menu { … }` + `.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(…)`.

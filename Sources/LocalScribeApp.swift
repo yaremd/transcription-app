@@ -92,6 +92,7 @@ struct LocalScribeApp: App {
         }
         .commands {
             NewMeetingCommands(monitor: monitor)
+            HelpCommands()
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { updaterController.updater.checkForUpdates() }
                     .disabled(!updaterViewModel.canCheckForUpdates)

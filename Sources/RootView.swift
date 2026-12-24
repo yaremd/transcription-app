@@ -27,6 +27,11 @@ struct RootView: View {
     /// One-time thank-you for beta-era installs (YAR-101).
     @AppStorage("betaThankYouShown") private var betaThankYouShown = false
     @State private var showBetaThanks = false
+    /// The one feedback question, asked once (see `Feedback`).
+    @AppStorage("feedbackAnswered") private var feedbackAnswered = false
+    /// "Works well" was picked: the card stays to offer the email.
+    @State private var feedbackThanking = false
+    @State private var showReportProblem = false
     /// When the Free/Pro line first reached the public beta (v0.17,
     /// 2026-08-11) — meetings older than this mark a beta-era install.
     private static let paywallEpoch = ISO8601DateFormatter().date(from: "2026-08-11T00:00:00Z")!
@@ -117,6 +122,7 @@ struct RootView: View {
             // toolbar, and the toolbar's own fill then read as a bar laid
             // across the top of the panel.
             .background { Theme.sidebar.ignoresSafeArea() }
+            .safeAreaInset(edge: .bottom, spacing: 0) { feedbackCard }
             .searchable(text: $searchText, placement: .sidebar, prompt: "Search meetings")
             .navigationTitle("Seal")
             .frame(minWidth: 240)
@@ -244,6 +250,7 @@ struct RootView: View {
         .sheet(isPresented: $showBetaThanks, onDismiss: { betaThankYouShown = true }) {
             BetaThankYouSheet(dismiss: { showBetaThanks = false })
         }
+        .modifier(ReportProblemPresenter(isPresented: $showReportProblem))
         // Observe on-device model download progress. This does not start a
         // download — the model is fetched lazily the first time notes or a
         // title are generated (or on demand from Settings).
@@ -301,6 +308,42 @@ struct RootView: View {
         } message: {
             Text("Every meeting in the folder moves with it.")
         }
+    }
+
+    // MARK: - Feedback
+
+    @ViewBuilder
+    private var feedbackCard: some View {
+        if showsFeedbackCard {
+            FeedbackCard(
+                thanking: feedbackThanking,
+                worksWell: {
+                    feedbackAnswered = true
+                    feedbackThanking = true
+                },
+                somethingWrong: {
+                    feedbackAnswered = true
+                    showReportProblem = true
+                },
+                writeEmail: {
+                    let environment = ProblemReport.Environment.current()
+                    DeveloperMail.compose(subject: Feedback.subject(environment),
+                                          body: Feedback.note(environment))
+                    feedbackThanking = false
+                },
+                close: {
+                    feedbackAnswered = true
+                    feedbackThanking = false
+                })
+        }
+    }
+
+    private var showsFeedbackCard: Bool {
+        // A screenshot run shows the library, not a question.
+        guard !DemoMode.isActive, !monitor.isRunning else { return false }
+        return feedbackThanking || Feedback.shouldAsk(
+            meetings: store.meetings, answered: feedbackAnswered,
+            onboarded: settings.hasOnboarded, recording: monitor.isRunning)
     }
 
     // MARK: - Folders

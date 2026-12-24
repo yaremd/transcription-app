@@ -49,7 +49,9 @@
 		66A4DAA5B8980F75EB178C6E /* CalendarContextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 843EEBAC3FC34958DCD2516A /* CalendarContextTests.swift */; };
 		6C73F3A1AF8A0A4B18A98F59 /* TranscriptionStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = 931078E75B584BFA3397DFB1 /* TranscriptionStream.swift */; };
 		73613F40A9CAB96F5A7FCFC4 /* Entitlements.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0962CF81AC38FA4CDD423E0 /* Entitlements.swift */; };
+		070FAD6355B545CE7C803C68 /* Feedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47E50063CC828B9B0C268F36 /* Feedback.swift */; };
 		73ECF20DB7946F0236C1BFB5 /* EntitlementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD66DC3AA306EA2541FD0465 /* EntitlementTests.swift */; };
+		EFC99395A1DB8E260224D568 /* FeedbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6536F8212240C8F1D926E0E /* FeedbackTests.swift */; };
 		763287C98F5DD69095631002 /* ScreenSnapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6701B193774A0D2540F0CCAD /* ScreenSnapper.swift */; };
 		78E4E20C27F9A10013E81FF9 /* MLXLLM in Frameworks */ = {isa = PBXBuildFile; productRef = C913E189926AE6B1BBE7C16E /* MLXLLM */; };
 		79B26C245FCBA085E72ECA20 /* EntitlementMatrixTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0882F4F68AE42D16F73B91AA /* EntitlementMatrixTests.swift */; };
@@ -184,6 +186,7 @@
 		A26D0B442919AFB58493F528 /* AskStreamSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AskStreamSmokeTests.swift; sourceTree = "<group>"; };
 		AC48AAD800A33EE8241D2C27 /* ProGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProGate.swift; sourceTree = "<group>"; };
 		B0962CF81AC38FA4CDD423E0 /* Entitlements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Entitlements.swift; sourceTree = "<group>"; };
+		47E50063CC828B9B0C268F36 /* Feedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Feedback.swift; sourceTree = "<group>"; };
 		B2D7EAA5D214E52CE6A3BA64 /* MonetizationSwitchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonetizationSwitchTests.swift; sourceTree = "<group>"; };
 		B2DE5D18F32DD17A765354AF /* MeetingDetectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingDetectionTests.swift; sourceTree = "<group>"; };
 		B4C0E212FE60127FFBA349FE /* MicWatchdogSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MicWatchdogSmokeTests.swift; sourceTree = "<group>"; };
@@ -202,6 +205,7 @@
 		DB601BEEA2C793B6634A5C8A /* ScreenContextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenContextTests.swift; sourceTree = "<group>"; };
 		DB6CC43CACCC1C14FC575753 /* AutoStarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoStarTests.swift; sourceTree = "<group>"; };
 		DD66DC3AA306EA2541FD0465 /* EntitlementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntitlementTests.swift; sourceTree = "<group>"; };
+		E6536F8212240C8F1D926E0E /* FeedbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackTests.swift; sourceTree = "<group>"; };
 		E1F19DCC0F930EE5E921724A /* AdvancedExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedExporter.swift; sourceTree = "<group>"; };
 		E276336B7E0E8017A613EADE /* AskFeedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AskFeedTests.swift; sourceTree = "<group>"; };
 		E6A9B29B7667526D939EE4CC /* RecordingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingView.swift; sourceTree = "<group>"; };
@@ -270,6 +274,7 @@
 				7955121F7E7A86F5EB1D2338 /* EdgeTab.swift */,
 				F42710A08519DC801195EEAC /* EmbeddedModelStatus.swift */,
 				B0962CF81AC38FA4CDD423E0 /* Entitlements.swift */,
+				47E50063CC828B9B0C268F36 /* Feedback.swift */,
 				5118AE8452BF65E8A0B7A44E /* Keychain.swift */,
 				719B69DE624A5645DFD00405 /* LicenseClient.swift */,
 				C8D6D6D87D0F1FDA33A2C808 /* LocalScribeApp.swift */,
@@ -331,6 +336,7 @@
 				ED6C6DB41AD28CE4D94A3C2C /* DiagnosticsLogTests.swift */,
 				0882F4F68AE42D16F73B91AA /* EntitlementMatrixTests.swift */,
 				DD66DC3AA306EA2541FD0465 /* EntitlementTests.swift */,
+				E6536F8212240C8F1D926E0E /* FeedbackTests.swift */,
 				B2DE5D18F32DD17A765354AF /* MeetingDetectionTests.swift */,
 				B4C0E212FE60127FFBA349FE /* MicWatchdogSmokeTests.swift */,
 				61FD98B55AEFEE5884CD181F /* MLXEngineIdleUnloadTests.swift */,
@@ -484,6 +490,7 @@
 				0FE1928A527C1ABED852B4F0 /* DiagnosticsLogTests.swift in Sources */,
 				79B26C245FCBA085E72ECA20 /* EntitlementMatrixTests.swift in Sources */,
 				73ECF20DB7946F0236C1BFB5 /* EntitlementTests.swift in Sources */,
+				EFC99395A1DB8E260224D568 /* FeedbackTests.swift in Sources */,
 				D990E4F6A7E1DF1A1C0E1DE5 /* MLXEngineIdleUnloadTests.swift in Sources */,
 				84CC0F7251B15C1F9EFC2CAE /* MLXEngineSmokeTests.swift in Sources */,
 				929EEAE0C9B16493F4D3F273 /* MeetingDetectionTests.swift in Sources */,
@@ -527,6 +534,7 @@
 				A06F3CB362F26BEC0005359B /* EdgeTab.swift in Sources */,
 				40C0A9AFCC76952E79313742 /* EmbeddedModelStatus.swift in Sources */,
 				73613F40A9CAB96F5A7FCFC4 /* Entitlements.swift in Sources */,
+				070FAD6355B545CE7C803C68 /* Feedback.swift in Sources */,
 				4DDFD7DD354632B6101CAF2A /* Keychain.swift in Sources */,
 				345F756735343EF415CA236C /* LicenseClient.swift in Sources */,
 				C5C8C4886694962DA43145D1 /* LocalScribeApp.swift in Sources */,
@@ -620,7 +628,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 32;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = S4M9R72TXR;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -635,7 +643,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.6;
+				MARKETING_VERSION = 1.7;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -681,7 +689,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 32;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = S4M9R72TXR;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -702,7 +710,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.6;
+				MARKETING_VERSION = 1.7;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
