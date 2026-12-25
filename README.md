@@ -1,12 +1,17 @@
 # Seal downloads
 
-Updated 2026-12-24. **193** in all, – in 7 days, – in 30 days.
+Updated 2026-12-25. **197** in all, – in 7 days, – in 30 days.
 
-The growth chart appears after the second daily snapshot.
+```mermaid
+xychart-beta
+  title "All downloads, running total"
+  x-axis ["12-24", "12-25"]
+  line [193, 197]
+```
 
 | Version | Released | New downloads | Updates | 7 days | 30 days |
 |---|---|--:|--:|--:|--:|
-| v1.6 | 2026-11-24 | 40 with updates |  | – | – |
+| v1.6 | 2026-11-24 | 44 with updates |  | – | – |
 | v1.5 | 2026-10-14 | 13 with updates |  | – | – |
 | v1.4 | 2026-10-12 | 6 with updates |  | – | – |
 | v1.3 | 2026-10-12 | 5 with updates |  | – | – |
