@@ -308,6 +308,11 @@ struct RootView: View {
         } message: {
             Text("Every meeting in the folder moves with it.")
         }
+        // What the library has to say for itself: a meeting recovered at
+        // launch, a meeting the disk refused. Kept in a modifier of their own
+        // — two more alerts in this chain were more than the type checker
+        // would take.
+        .modifier(LibraryAlerts(selection: $selection))
     }
 
     // MARK: - Feedback
@@ -764,5 +769,61 @@ private extension View {
         } else {
             self
         }
+    }
+}
+
+/// The two things the library itself has to tell the user, each said once:
+/// that a session which never reached Stop was rebuilt at launch, and that
+/// the disk refused a meeting.
+private struct LibraryAlerts: ViewModifier {
+    @EnvironmentObject private var store: MeetingStore
+    @Binding var selection: Panel?
+
+    func body(content: Content) -> some View {
+        content
+            // A session that never reached Stop last time was rebuilt at launch
+            // (`SessionRecovery`). Said once, with a way straight to it.
+            .alert(recoveredTitle, isPresented: Binding(get: { !store.recovered.isEmpty },
+                                                        set: { if !$0 { store.recovered = [] } })) {
+                Button(store.recovered.count == 1 ? "Open Meeting" : "Open the Latest") {
+                    if let meeting = store.recovered.first { selection = .meeting(meeting.id) }
+                    store.recovered = []
+                }
+                Button("OK", role: .cancel) { store.recovered = [] }
+            } message: {
+                Text(recoveredMessage)
+            }
+            // The disk refused a meeting. It is still in the window; this says
+            // so before the user quits believing it is safe.
+            .alert("This meeting couldn’t be saved",
+                   isPresented: Binding(get: { store.saveFailure != nil },
+                                        set: { if !$0 { store.saveFailure = nil } }),
+                   presenting: store.saveFailure) { _ in
+                Button("Try Again") {
+                    store.saveFailure = nil
+                    store.retryUnsaved()
+                }
+                Button("Not Now", role: .cancel) { store.saveFailure = nil }
+            } message: { failure in
+                Text(saveFailureMessage(failure))
+            }
+    }
+
+    private var recoveredTitle: String {
+        store.recovered.count == 1 ? "Seal recovered a meeting" : "Seal recovered \(store.recovered.count) meetings"
+    }
+
+    private var recoveredMessage: String {
+        let intro = "Seal closed while it was recording, before the meeting could be saved."
+        guard store.recovered.count == 1, let meeting = store.recovered.first else {
+            return "\(intro) What had been transcribed up to that moment is in your library; the last few seconds of each may be missing."
+        }
+        let minutes = max(1, Int((meeting.duration / 60).rounded()))
+        return "\(intro) The \(minutes)-minute transcript up to that moment is in your library; the last few seconds may be missing."
+    }
+
+    private func saveFailureMessage(_ failure: MeetingStore.SaveFailure) -> String {
+        "“\(failure.title)” is open in Seal but not on your disk yet. \(failure.reason) "
+            + "Free up some space, then try again — if Seal quits first, the meeting is lost."
     }
 }
