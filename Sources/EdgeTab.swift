@@ -129,8 +129,8 @@ struct EdgeTabView: View {
                     moved = false
                 }
         )
-        .help(monitor.isPaused ? "Paused — click to open Seal, drag to move"
-                               : "Recording — click to open Seal, drag to move")
+        .help(monitor.isPaused ? "Paused. Click to open Seal, drag to move it"
+                               : "Recording. Click to open Seal, drag to move it")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(monitor.isPaused ? "Seal, recording paused" : "Seal, recording")
         .accessibilityAddTraits(.isButton)

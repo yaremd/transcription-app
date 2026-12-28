@@ -150,7 +150,7 @@ final class MeetingDetector: ObservableObject {
         show(MeetingNudgeView(
             icon: "checkmark", tint: Theme.green,
             title: "Meeting ended",
-            subtitle: "Recording saved — open it for your notes.",
+            subtitle: "Saved. Open it to read your notes.",
             primaryLabel: "Open",
             primary: { [weak self] in
                 self?.openApp()

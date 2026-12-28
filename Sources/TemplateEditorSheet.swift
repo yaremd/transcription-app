@@ -108,7 +108,7 @@ struct TemplateEditorSheet: View {
                 Text("Select one of your templates, or make a new one.")
                     .font(Theme.body)
                     .foregroundStyle(.secondary)
-                Text("A template shapes the sections and focus of generated notes — the transcript itself is never changed by it.")
+                Text("A template shapes the sections and the focus of the notes. It never changes the transcript.")
                     .font(Theme.sub)
                     .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)
@@ -122,7 +122,7 @@ struct TemplateEditorSheet: View {
                     .linearField()
                     .onChange(of: name) { _, _ in save() }
 
-                SectionLabel("Sections — one per line")
+                SectionLabel("Sections, one per line")
                 TextEditor(text: $sectionsText)
                     .font(Theme.body)
                     .scrollContentBackground(.hidden)

@@ -80,7 +80,7 @@ struct ReportProblemView: View {
                             .frame(height: 68)
                             .padding(6)
                             .insetPanel()
-                        Text("A sentence is enough — \"the other side cut out around 20 minutes in\".")
+                        Text("One sentence is enough: \"The other side cut out around 20 minutes in.\"")
                             .font(Theme.meta)
                             .foregroundStyle(.secondary)
                     }
@@ -103,7 +103,7 @@ struct ReportProblemView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Attach the full diagnostics log")
                                     .font(Theme.body)
-                                Text("Much more useful for hard problems — but it quotes what was said in this meeting. \(byteSize(of: logURL)).")
+                                Text("Much more useful for hard problems, but it quotes what was said in this meeting. \(byteSize(of: logURL)).")
                                     .font(Theme.meta)
                                     .foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)

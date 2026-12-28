@@ -52,7 +52,7 @@ final class UpcomingMeetings: ObservableObject {
     private var enabled = false
     private weak var library: MeetingStore?
 
-    init(ahead: AheadNotes = .shared) { self.ahead = ahead }
+    init(ahead: AheadNotes? = nil) { self.ahead = ahead ?? .shared }
 
     /// The one Record should offer: about to start, or just started.
     var soon: UpcomingMeeting? { today.first { $0.isSoon(now) } }

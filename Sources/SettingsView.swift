@@ -223,7 +223,7 @@ private struct GeneralSettings: View {
         Form {
             Section("You") {
                 TextField("Your name", text: $settings.userName, prompt: Text("Optional"))
-                Text("How the notes and Ask refer to you — \"Dmytro will send the deck\" instead of \"the user will\". Stays on your Mac.")
+                Text("How the notes and Ask refer to you: \"Dmytro will send the deck\" instead of \"the user will\". Stays on your Mac.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -238,7 +238,7 @@ private struct GeneralSettings: View {
 
             Section("Meetings") {
                 Toggle("Offer to record when a meeting starts", isOn: $settings.suggestRecording)
-                Text("When a call app — Zoom, Teams, or a Meet tab in your browser — starts using the microphone, Seal shows a small prompt. Watching for this needs no extra permission, and nothing records without your click.")
+                Text("When Zoom, Teams or a Meet tab starts using the microphone, Seal shows a small prompt. Nothing records without your click.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -250,7 +250,7 @@ private struct GeneralSettings: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 Toggle("Stop when the meeting ends", isOn: $settings.autoStopAfterMeeting)
-                Text("When every call app has let go of the microphone, Seal stops the recording and offers your notes. Recordings made outside a call are never touched.")
+                Text("When the call has let go of the microphone, Seal stops the recording and writes your notes. A recording made outside a call goes on until you stop it.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -258,7 +258,7 @@ private struct GeneralSettings: View {
 
             Section("Calendar") {
                 if entitlements.allows(.calendarContext) {
-                    Toggle("Name recordings after their calendar event", isOn: $settings.calendarContextEnabled)
+                    Toggle("Use my calendar", isOn: $settings.calendarContextEnabled)
                         .onChange(of: settings.calendarContextEnabled) { _, enabled in
                             guard enabled else { calendarDenied = false; return }
                             Task { @MainActor in
@@ -268,12 +268,12 @@ private struct GeneralSettings: View {
                             }
                         }
                     if calendarDenied {
-                        Text("Calendar access was declined. Grant it in System Settings → Privacy & Security → Calendars, then turn this on again.")
+                        Text("Calendar access was declined. Allow it in System Settings → Privacy & Security → Calendars, then turn this on again.")
                             .font(.caption)
                             .foregroundStyle(Theme.amber)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("When a recording starts during a calendar event, Seal names the meeting after it and notes who was invited — context the notes and speaker suggestions can use. Read-only, on your Mac; nothing leaves it.")
+                    Text("Today's meetings show at the top of the list, and a recording gets its meeting's name and the people who were invited. Seal only reads the calendar, and nothing leaves your Mac.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -282,12 +282,12 @@ private struct GeneralSettings: View {
                     // sheet, so the locked row presents its own (the
                     // cloud-notes pattern).
                     HStack {
-                        Text("Name recordings after their calendar event")
+                        Text("Use my calendar")
                         ProBadge()
                         Spacer()
                         Button("See Seal Pro…") { showUpgrade = true }
                     }
-                    Text("Calendar context is part of Seal Pro. Your calendar is only ever read on your Mac, and only when a recording starts.")
+                    Text("Calendar is part of Seal Pro. Seal only reads it, and nothing leaves your Mac.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -319,7 +319,7 @@ private struct VocabularySettings: View {
                     Button("Add", action: add)
                         .disabled(trimmedNew.isEmpty)
                 }
-                Text("Names Seal should spell correctly. When it hears one nearly right — \"Demitra\" for \"Dmytro\" — it fixes the spelling as the transcript is written. Nothing leaves your Mac.")
+                Text("Names Seal should spell correctly. When it hears one nearly right, such as \"Demitra\" for \"Dmytro\", it fixes the spelling as the transcript is written. Nothing leaves your Mac.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -327,7 +327,7 @@ private struct VocabularySettings: View {
 
             Section("Terms") {
                 if vocabulary.terms.isEmpty {
-                    Text("No terms yet — try the names of people you meet with.")
+                    Text("No terms yet. Try the names of people you meet with.")
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(vocabulary.terms, id: \.self) { term in
@@ -435,12 +435,12 @@ private struct NotesSettings: View {
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         case .ready:
-            Label("On-device model ready — notes, titles, and chat run privately on your Mac.", systemImage: "checkmark.seal.fill")
+            Label("The notes writer is ready. Notes, titles and answers are written on your Mac.", systemImage: "checkmark.seal.fill")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         case .downloading(let progress):
             VStack(alignment: .leading, spacing: 6) {
-                Text("Downloading the on-device model… \(Int(progress * 100))%")
+                Text("Downloading the notes writer… \(Int(progress * 100))%")
                     .font(.caption).foregroundStyle(.secondary)
                 ProgressView(value: progress)
             }
@@ -453,7 +453,7 @@ private struct NotesSettings: View {
             }
         case .idle:
             VStack(alignment: .leading, spacing: 8) {
-                Text("Notes, titles, and chat run on a private AI model on your Mac — about 2–4 GB depending on your Mac's memory, downloaded once. It downloads automatically the first time you need notes, or get it now.")
+                Text("Notes, titles and answers are written by an AI model on your Mac. It is 2 to 4 GB, depending on your Mac's memory, and is downloaded once: the first time you need notes, or now.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Download now") { modelStatus.downloadNow() }
@@ -476,7 +476,7 @@ private struct RecordingSettings: View {
                         Text(device.name).tag(device.id)
                     }
                     if isChosenMissing {
-                        Text("\(settings.preferredMicName) — not connected").tag(settings.preferredMicUID)
+                        Text("\(settings.preferredMicName), not connected").tag(settings.preferredMicUID)
                     }
                 }
                 if isChosenMissing {
@@ -493,7 +493,7 @@ private struct RecordingSettings: View {
 
             Section("Call audio") {
                 Toggle("Record the call's other side (system audio)", isOn: $settings.captureSystemAudio)
-                Text("Captures what plays on your Mac — the other participants of a call — as the \"Others\" side of the transcript. Turning it off records only your microphone. Applies from the next recording.")
+                Text("Records what plays on your Mac, which is everybody else on the call. Turned off, Seal hears only your microphone. Applies from the next recording.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -501,7 +501,7 @@ private struct RecordingSettings: View {
 
             Section("While you record") {
                 Toggle("Catch shared slides", isOn: $settings.catchSlides)
-                Text("Seal looks only at the call's window — Zoom, Teams, a Meet tab — never the rest of your screen. When a new slide or page appears and holds still, it's captured and its text read into the meeting, on your Mac. The camera button still snaps anything else.")
+                Text("When a new slide holds still in the call's window, Seal saves it with its text, on your Mac. It never looks at the rest of your screen. For anything else, choose \"Save what's on the screen\" in the recording's … menu.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -517,7 +517,7 @@ private struct RecordingSettings: View {
                     }
                 }
                 Toggle("Star key moments", isOn: $settings.autoStars)
-                Text("When someone says your name, or a decision or a task with a deadline is said — in English or Ukrainian — the moment gets a ☆ in your notes with what was said, lighter than your own ★. Your name comes from General → You.")
+                Text("When somebody says your name, a decision or a task with a deadline, in English or Ukrainian, that line of the transcript gets a ☆. Click it to keep it for the notes. Your name is in General.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -542,7 +542,7 @@ private struct RecordingSettings: View {
 
             Section {
                 Toggle("Keep meeting audio", isOn: $settings.keepAudio)
-                Text("Saves each meeting's audio on your Mac, next to its transcript (~15 MB per hour). This powers \"Improve transcript\" — re-transcribing a finished meeting with the accurate model. Nothing ever leaves your Mac; deleting a meeting deletes its audio.")
+                Text("Saves each meeting's audio on your Mac, about 15 MB an hour, so \"Improve the transcript\" can listen to it again. Nothing leaves your Mac, and deleting a meeting deletes its audio.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
