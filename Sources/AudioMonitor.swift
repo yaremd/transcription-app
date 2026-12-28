@@ -406,6 +406,14 @@ final class AudioMonitor: ObservableObject {
     private var checkpointSpacing: TimeInterval {
         min(15, max(1, Double(transcript.count) / 400))
     }
+    /// Held while a recording runs: tells macOS this is work the user asked
+    /// for, so the app isn't napped in the background — the timers that save
+    /// the session and watch the capture paths keep their pace — and the Mac
+    /// doesn't drift into idle sleep in the middle of a meeting the user is
+    /// only listening to. The display may still sleep.
+    private var recordingActivity: NSObjectProtocol?
+    /// Whether that is held right now.
+    var isHoldingRecordingActivity: Bool { recordingActivity != nil }
     /// Finishes when the session that last ended has nothing left in flight:
     /// its audio is in its final file and its last words are in the saved
     /// meeting. Quit waits on it; so does speaker identification.
@@ -611,8 +619,22 @@ final class AudioMonitor: ObservableObject {
             }
         }
         system.onSamples = { [weak self] samples in self?.handleSystem(samples) }
+        // The call side gets what the microphone has: a restart is a status
+        // line, a failure is an error, and both go in the meeting's log — a
+        // call side that fell silent has to be explicable afterwards, and
+        // until now nothing about it was written down at all.
+        system.onNotice = { [weak self] message in
+            DispatchQueue.main.async {
+                guard let self, self.isRunning else { return }
+                self.showNotice(message)
+                self.diagnosticsLog?.write("call audio: \(message)")
+            }
+        }
         system.onError = { [weak self] message in
-            DispatchQueue.main.async { self?.appendError(message) }
+            DispatchQueue.main.async {
+                self?.appendError(message)
+                self?.diagnosticsLog?.write("call audio ERROR: \(message)")
+            }
         }
 
         do {
@@ -796,6 +818,10 @@ final class AudioMonitor: ObservableObject {
         isPaused = false
         checkpointTask?.cancel()
         checkpointTask = nil
+        if let activity = recordingActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            recordingActivity = nil
+        }
         let starting = slideCatcherStart
         Task { [slideCatcher] in
             await starting?.value
@@ -1120,6 +1146,10 @@ final class AudioMonitor: ObservableObject {
     private func beginKeepingSession() {
         let meetingID = currentMeetingID
         sessionMarker = SessionMarker(url: store.recordingMarkerURL(for: meetingID))
+        if recordingActivity == nil {
+            recordingActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recording a meeting")
+        }
         checkpointedRevision = -1
         lastCheckpointAt = .distantPast   // the first thing said is written at once
         checkpointTask?.cancel()
