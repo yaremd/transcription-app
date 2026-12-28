@@ -33,10 +33,9 @@ final class MeetingJobs: ObservableObject {
     private let vocabulary: VocabularyStore
     private let entitlements: EntitlementService
     private let generator = NotesGenerator()
-    /// Writes down what is said in a meeting's saved sound: the meeting, its
-    /// two tracks, the names to spell right, and the models to try in turn.
-    typealias Listening = (Meeting, (mic: URL?, system: URL?), [String], [String]) async throws -> [StoredLine]
-    private let listen: Listening
+    /// The speech model, for words that have to be written down afterwards. One
+    /// of its own, so that a recording doesn't have to wait for them.
+    private let makeSpeechModel: () -> any SpeechModel
     /// Meetings opened while they still lacked words. The notes come after.
     private var opened: Set<UUID> = []
     private var missingWords: Task<Void, Never>?
@@ -44,15 +43,12 @@ final class MeetingJobs: ObservableObject {
     private var askedForTitle: Set<UUID> = []
     private var askedForNames: Set<UUID> = []
 
-    /// The last two are for tests, which have no model to listen with.
+    /// The last two are for tests, which bring a model of their own.
     init(store: MeetingStore, settings: AppSettings, vocabulary: VocabularyStore, entitlements: EntitlementService,
          staged: Bool = DemoMode.isStaged && ProcessInfo.processInfo.environment["SEAL_DEMO_MODEL"] != "1",
-         listen: @escaping Listening = {
-             try await TranscriptPolisher().polish(meeting: $0, micURL: $1.mic, systemURL: $1.system,
-                                                   vocabulary: $2, models: $3)
-         }) {
+         speechModel: @escaping () -> any SpeechModel = { Transcriber() }) {
         self.staged = staged
-        self.listen = listen
+        makeSpeechModel = speechModel
         self.store = store
         self.settings = settings
         self.vocabulary = vocabulary
@@ -138,8 +134,14 @@ final class MeetingJobs: ObservableObject {
             return "The sound of this recording couldn’t be finished, probably because the disk is full. Free up some space, then open Seal again."
         }
         do {
-            let lines = !store.hasAudio(for: id) ? []
-                : try await listen(meeting, audio, vocabulary.terms, TranscriptionSpeed.saved.modelCandidates)
+            var lines: [StoredLine] = []
+            if store.hasAudio(for: id) {
+                let log = DiagnosticsLog(url: store.diagnosticsURL(for: id), continuing: true)
+                defer { log.close() }
+                lines = try await LateWords.write(meeting, from: audio, names: vocabulary.terms,
+                                                  candidates: TranscriptionSpeed.saved.modelCandidates,
+                                                  model: makeSpeechModel(), log: log)
+            }
             store.update(id) {
                 if !lines.isEmpty { $0.lines = lines }
                 $0.unwritten = nil
@@ -149,7 +151,8 @@ final class MeetingJobs: ObservableObject {
             }
             return nil
         } catch {
-            return error.localizedDescription
+            return "The speech model couldn’t be loaded, so this recording has no text yet. Its sound is saved. "
+                + error.localizedDescription.replacingOccurrences(of: "\n", with: " ")
         }
     }
 

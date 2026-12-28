@@ -146,8 +146,20 @@ enum TranscriptionSpeed: String, CaseIterable, Identifiable {
 /// only re-render the meter bars — not the whole recording view with the
 /// growing transcript in it.
 final class AudioLevels: ObservableObject {
-    @Published var mic: Float = 0
-    @Published var system: Float = 0
+    @Published var mic: Float = 0 { didSet { if mic > Self.audible { heardMic = true } } }
+    @Published var system: Float = 0 { didSet { if system > Self.audible { heardCall = true } } }
+    /// Whether anything has come from each side since the recording began.
+    private(set) var heardMic = false
+    private(set) var heardCall = false
+    private static let audible: Float = 0.12
+
+    /// A new recording, in which nothing has been heard yet.
+    func begin() {
+        mic = 0
+        system = 0
+        heardMic = false
+        heardCall = false
+    }
 }
 
 /// The note being typed on the live page, before Return enters it.
@@ -557,8 +569,7 @@ final class AudioMonitor: ObservableObject {
                 }
             }
         }
-        levels.mic = 0
-        levels.system = 0
+        levels.begin()
         lastAutoStar = [:]
         isRunning = true
         if !isRehearsal { startSlideCatcher() }
@@ -681,10 +692,7 @@ final class AudioMonitor: ObservableObject {
             guard !speech.gate.isAbandoned, let chosen = await self?.takeModel(for: speech) else {
                 return speech.gate.abandon()
             }
-            await transcriber.beginSession()
-            await transcriber.setDiagnostics { [log = speech.log] in log.write($0) }
-            await transcriber.setLanguagePolicy(forced: chosen.language.code, allowed: chosen.language.allowedCodes)
-            await transcriber.setVocabulary(chosen.names)
+            await transcriber.begin(in: chosen.language, names: chosen.names, log: speech.log)
             while !speech.gate.isAbandoned {
                 do {
                     try await transcriber.load(candidates: candidates)
@@ -1329,7 +1337,7 @@ final class AudioMonitor: ObservableObject {
     /// lets a note jump to the moment it was written in, and its id is what
     /// Ask's conversation remembers it by, so the saved copy goes on with the
     /// conversation the live one began.
-    private static func stored(_ lines: [TranscriptLine]) -> [StoredLine] {
+    static func stored(_ lines: [TranscriptLine]) -> [StoredLine] {
         lines.map {
             StoredLine(id: $0.id, speaker: $0.speaker, text: $0.text, at: $0.at,
                        start: $0.startOffset, end: $0.endOffset)
@@ -1462,7 +1470,7 @@ final class AudioMonitor: ObservableObject {
         // Names are repaired here, at the one point every finished line
         // passes through, so the live transcript, the notes, the title
         // and the saved meeting all see the same corrected text.
-        let text = correctingNames(rawText, log: speech.log)
+        let text = Self.correctingNames(rawText, names: vocabulary.terms, log: speech.log)
         guard !text.isEmpty,
               speech.conversation.add(speaker: speaker, isYou: speaker == speakerYou, text: text, timing: timing)
         else { return }
@@ -1485,10 +1493,9 @@ final class AudioMonitor: ObservableObject {
     /// Fixing the text afterwards is a string scan that cannot lose a line —
     /// and every substitution is written to the meeting's diagnostics, so a
     /// transcript never changes in a way no one can check.
-    private func correctingNames(_ text: String, log: DiagnosticsLog) -> String {
-        let terms = vocabulary.terms
-        guard !terms.isEmpty else { return text }
-        let (corrected, found) = NameCorrector.correcting(text, names: terms)
+    static func correctingNames(_ text: String, names: [String], log: DiagnosticsLog) -> String {
+        guard !names.isEmpty else { return text }
+        let (corrected, found) = NameCorrector.correcting(text, names: names)
         for correction in found {
             log.write("name: \"\(correction.heard)\" -> \"\(correction.name)\"")
         }

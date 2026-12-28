@@ -72,12 +72,17 @@ final class RecordFromTheFirstSecondTests: XCTestCase {
         }
     }
 
-    /// A sentence on one side, with the other side quiet, and the second of
-    /// quiet after it that ends an utterance. 2.2 seconds of sound.
-    private func say(_ sentence: String, on side: CaptureTimeline.Side = .microphone) async {
+    /// A sentence, and the second of quiet after it that ends an utterance.
+    /// 2.2 seconds.
+    private func sound(of sentence: String) async -> [Float] {
         pitch += 10
         await model.learn(sentence, at: pitch)
-        play(StandInModel.tone(at: pitch, seconds: 1.2) + [Float](repeating: 0, count: 16_000), on: side)
+        return StandInModel.tone(at: pitch, seconds: 1.2) + [Float](repeating: 0, count: 16_000)
+    }
+
+    /// Said on one side, with the other side quiet.
+    private func say(_ sentence: String, on side: CaptureTimeline.Side = .microphone) async {
+        play(await sound(of: sentence), on: side)
     }
 
     private var said: [String] { monitor.transcript.map { "\($0.speaker): \($0.text)" } }
@@ -301,6 +306,33 @@ final class RecordFromTheFirstSecondTests: XCTestCase {
         XCTAssertEqual(heard, 0)
     }
 
+    /// Written down later, from what was saved, the meeting is the one it
+    /// would have been: every line, in its place.
+    func testTheSoundIsWrittenDownTheWayItWasRecorded() async throws {
+        try await record()
+        let id = monitor.currentMeetingID
+        await say("The bakery wants the small room.", on: .call)
+        await say("From when?")
+        await say("From February.", on: .call)
+        await say("Agreed.")
+        monitor.stop()
+        monitor.stopWaitingForWords()
+        await monitor.settling?.value
+        let meeting = try XCTUnwrap(saved(id))
+        XCTAssertEqual(meeting.lines, [])
+
+        await model.becomeReady()
+        let log = DiagnosticsLog(url: store.diagnosticsURL(for: id), continuing: true)
+        let lines = try await LateWords.write(meeting, from: store.existingAudioURLs(for: id), names: [], candidates: [],
+                                              model: model, log: log)
+        XCTAssertEqual(lines.map { "\($0.speaker): \($0.text)" },
+                       ["Others: The bakery wants the small room.", "You: From when?", "Others: From February.", "You: Agreed."])
+        XCTAssertEqual(lines.compactMap(\.start), [0, 2.2, 4.4, 6.6], accuracy: 0.35)
+        XCTAssertEqual(lines.compactMap { $0.at?.timeIntervalSince(meeting.date) }, lines.compactMap(\.start), accuracy: 0.01)
+        let heard = await model.heard
+        XCTAssertTrue(heard.allSatisfy { $0.mode == .final }, "nobody is there to watch a preview")
+    }
+
     func testWithoutTheSoundTheWordsAreWaitedFor() async throws {
         settings.keepAudio = false
         try await record()
@@ -436,78 +468,80 @@ final class RecordFromTheFirstSecondTests: XCTestCase {
 
     // MARK: - Writing it down from the sound
 
-    private func jobs(_ listen: @escaping MeetingJobs.Listening) -> MeetingJobs {
+    private func jobs() -> MeetingJobs {
         let entitlements = EntitlementService(fileURL: root.appendingPathComponent("entitlement.json"),
                                               macKey: SymmetricKey(size: .bits256)) { Date() }
         return MeetingJobs(store: store, settings: settings, vocabulary: VocabularyStore(), entitlements: entitlements,
-                           staged: false, listen: listen)
+                           staged: false, speechModel: { [model] in model! })
     }
 
-    /// A meeting that was left to its sound.
-    private func unwritten(sound: String? = "mic.m4a", lines: [StoredLine] = []) throws -> UUID {
+    /// A meeting that was left to its sound, if it has any.
+    private func unwritten(_ sound: [Float] = [], lines: [StoredLine] = []) throws -> UUID {
         let meeting = Meeting(id: UUID(), title: Meeting.defaultTitle, date: Date(), duration: 40, language: "auto",
                               lines: lines, notes: "", unwritten: true)
         store.save(meeting)
-        if let sound {
-            try Data("sound".utf8).write(to: root.appendingPathComponent("\(meeting.id.uuidString).\(sound)"))
-        }
+        guard !sound.isEmpty else { return meeting.id }
+        let file = try AVAudioFile(forWriting: store.audioURL(for: meeting.id, stream: "mic"),
+                                   settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1])
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(sound.count)))
+        buffer.frameLength = buffer.frameCapacity
+        for (index, sample) in sound.enumerated() { buffer.floatChannelData?[0][index] = sample }
+        try file.write(from: buffer)
         return meeting.id
     }
 
     func testTheNextLaunchWritesTheWordsDown() async throws {
-        let first = try unwritten(), second = try unwritten()
-        var asked: [URL?] = [], atOnce = 0, most = 0
-        let jobs = jobs { meeting, audio, _, _ in
-            asked.append(audio.mic)
-            atOnce += 1
-            most = max(most, atOnce)
-            try await Task.sleep(nanoseconds: 50_000_000)
-            atOnce -= 1
-            return [StoredLine(speaker: "You", text: "What was said.", at: meeting.date)]
-        }
+        let first = try unwritten(await sound(of: "What was said.")), second = try unwritten(await sound(of: "And this."))
+        await model.becomeReady()
+        await model.takeTime(0.05)
+        let jobs = jobs()
         var recording = true
         jobs.getMissingWords(whenever: { !recording })
         jobs.getMissingWords(whenever: { !recording })   // the window was opened again
         try await Task.sleep(nanoseconds: 200_000_000)
-        XCTAssertEqual(asked, [], "not while a recording needs the model")
+        var events = await model.events
+        XCTAssertEqual(events, [], "not while a recording needs the model")
         recording = false
         try await until("both") { [first, second].allSatisfy { saved($0)?.unwritten == nil } }
-        XCTAssertEqual(Set(asked), [store.audioURL(for: first, stream: "mic"), store.audioURL(for: second, stream: "mic")])
-        XCTAssertEqual(asked.count, 2)
-        XCTAssertEqual(most, 1, "one after the other")
         XCTAssertEqual(saved(first)?.lines.map(\.text), ["What was said."])
+        XCTAssertEqual(saved(second)?.lines.map(\.text), ["And this."])
+        events = await model.events
+        XCTAssertEqual(events, ["begin", "load", "warm", "begin", "load", "warm"], "each once, one after the other")
     }
 
     func testAModelThatWontLoadLeavesTheMeetingAsItWas() async throws {
-        let id = try unwritten()
-        var works = false
-        let jobs = jobs { _, _, _, _ in
-            if works { return [] }
-            throw StandInModel.Offline()
-        }
+        let id = try unwritten(await sound(of: ""))   // somebody mumbled
+        await model.becomeReady()
+        await model.fail(times: 1)
+        let jobs = jobs()
         jobs.attend(to: id)
         try await until("the problem") { jobs.problem(.words, for: id) != nil }
+        XCTAssertEqual(jobs.problem(.words, for: id), "The speech model couldn’t be loaded, so this recording has no text yet. "
+                       + "Its sound is saved. The Internet connection appears to be offline.")
         XCTAssertEqual(saved(id)?.unwritten, true)
 
-        works = true
         jobs.attend(to: id)   // "Try again"
         try await until("another try") { saved(id)?.unwritten == nil }
         XCTAssertNil(jobs.problem(.words, for: id))
         XCTAssertEqual(saved(id)?.lines, [], "nothing could be made out, and it won't be tried for ever")
     }
 
-    func testWithoutItsSoundAMeetingStopsWaiting() async throws {
+    func testAMeetingWithNothingToWriteDownStopsWaiting() async throws {
         let line = StoredLine(speaker: "You", text: "This much was written down.", at: Date())
-        let id = try unwritten(sound: nil, lines: [line])
-        let jobs = jobs { _, _, _, _ in XCTFail("there is nothing to listen to"); return [] }
+        let soundless = try unwritten(lines: [line]), silent = try unwritten([Float](repeating: 0, count: 48_000), lines: [line])
+        let jobs = jobs()
         jobs.getMissingWords(whenever: { true })
-        try await until("the flag to go") { saved(id)?.unwritten == nil }
-        XCTAssertEqual(saved(id)?.lines, [line])
+        try await until("both") { [soundless, silent].allSatisfy { saved($0)?.unwritten == nil } }
+        XCTAssertEqual(saved(soundless)?.lines, [line])
+        XCTAssertEqual(saved(silent)?.lines, [line])
+        let events = await model.events
+        XCTAssertEqual(events, [], "no reason to load a model")
     }
 
     func testSoundThatIsntFinishedIsNotGivenUpOn() async throws {
-        let id = try unwritten(sound: "mic.aac")
-        let jobs = jobs { _, _, _, _ in XCTFail("there is nothing to listen to yet"); return [] }
+        let id = try unwritten()
+        try Data("sound".utf8).write(to: store.recordingAudioURL(for: id, stream: "mic"))
+        let jobs = jobs()
         jobs.attend(to: id)
         try await until("the problem") { jobs.problem(.words, for: id) != nil }
         XCTAssertEqual(saved(id)?.unwritten, true)
@@ -550,6 +584,18 @@ final class RecordFromTheFirstSecondTests: XCTestCase {
         XCTAssertTrue(conversation.add(speaker: "You", isYou: true, text: "and the deposit", timing: at(13)))
         XCTAssertTrue(conversation.add(speaker: "Others", isYou: false, text: words, timing: at(10)))
         XCTAssertEqual(conversation.lines.map { "\($0.speaker): \($0.text)" }, ["Others: \(words)", "You: and the deposit"])
+    }
+
+    /// The page that waits for the first words can be left and come back to.
+    func testWhatWasHeardStaysHeardUntilTheNextRecording() {
+        let levels = AudioLevels()
+        levels.mic = 0.05
+        levels.system = 0.4
+        levels.system = 0
+        XCTAssertFalse(levels.heardMic, "a quiet room is not a voice")
+        XCTAssertTrue(levels.heardCall)
+        levels.begin()
+        XCTAssertFalse(levels.heardCall)
     }
 
     func testTheProblemReportSaysHowLongTheModelTook() {

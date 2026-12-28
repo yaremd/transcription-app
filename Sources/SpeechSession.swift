@@ -34,15 +34,16 @@ final class SpeechSession {
     /// Set at Stop: the meeting was saved ahead of its words.
     private(set) var savedAhead = false
 
+    /// `startedAt` is for sound that was recorded earlier.
     init(id: UUID, log: DiagnosticsLog, language: TranscriptLanguage, keepsSound: Bool,
-         transcriber: any SpeechModel, sides: (you: String, others: String)) {
+         transcriber: any SpeechModel, sides: (you: String, others: String), startedAt: Date? = nil) {
         self.id = id
         self.log = log
         self.language = language
         self.keepsSound = keepsSound
         let gate = gate
         func stream(_ speaker: String) -> TranscriptionStream {
-            TranscriptionStream(label: speaker, gate: gate) { samples, mode in
+            TranscriptionStream(label: speaker, gate: gate, startedAt: startedAt) { samples, mode in
                 await transcriber.transcribe(samples, source: speaker, mode: mode)
             }
         }

@@ -19,6 +19,16 @@ protocol SpeechModel: Actor {
     func transcribe(_ samples: [Float], source: String, mode: TranscribeMode) async -> String
 }
 
+extension SpeechModel {
+    /// A recording's turn: what the model has to know before it writes for it.
+    func begin(in language: TranscriptLanguage, names: [String], log: DiagnosticsLog) {
+        beginSession()
+        setDiagnostics { log.write($0) }
+        setLanguagePolicy(forced: language.code, allowed: language.allowedCodes)
+        setVocabulary(names)
+    }
+}
+
 /// Thin actor around WhisperKit. Loads a multilingual Whisper model on-device
 /// and turns 16 kHz mono Float audio into text. Language can be forced (e.g.
 /// "uk") or auto-detected within a set of plausible languages. The actor

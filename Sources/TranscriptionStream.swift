@@ -108,9 +108,12 @@ final class TranscriptionStream {
     /// it can from the start.
     private let gate: SpeechGate?
 
-    init(label: String, gate: SpeechGate? = nil, transcribe: @escaping ([Float], TranscribeMode) async -> String) {
+    /// `startedAt` dates the first sample when it isn't arriving just now.
+    init(label: String, gate: SpeechGate? = nil, startedAt: Date? = nil,
+         transcribe: @escaping ([Float], TranscribeMode) async -> String) {
         self.label = label
         self.gate = gate
+        streamStart = startedAt
         self.transcribe = transcribe
     }
 

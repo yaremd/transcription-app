@@ -2,10 +2,9 @@ import AVFoundation
 import Foundation
 import WhisperKit
 
-/// Re-transcribes a finished meeting from its saved audio, normally with the
-/// accurate model, replacing the rough live lines with a clean, full-context
-/// pass — the live view optimizes for speed, this pass optimizes for the
-/// record.
+/// Re-transcribes a finished meeting from its saved audio with the accurate
+/// model, replacing the rough live lines with a clean, full-context pass —
+/// the live view optimizes for speed, this pass optimizes for the record.
 /// Loads its own WhisperKit instance so the live transcriber is untouched,
 /// and releases it when the pass ends.
 actor TranscriptPolisher {
@@ -15,16 +14,15 @@ actor TranscriptPolisher {
     }
 
     /// Accuracy first — full large-v3 before the faster distillations.
-    static let accurateModels = ["large-v3", "large-v3_turbo", "large-v3-v20240930_turbo", "small"]
+    private static let modelCandidates = ["large-v3", "large-v3_turbo", "large-v3-v20240930_turbo", "small"]
 
     /// Transcribes both saved streams and interleaves them chronologically.
     /// `meeting.date` anchors segment times to wall-clock so note links keep
-    /// working after the replacement. No lines when nothing could be made out.
-    func polish(meeting: Meeting, micURL: URL?, systemURL: URL?, vocabulary: [String],
-                models: [String] = accurateModels) async throws -> [StoredLine] {
+    /// working after the replacement.
+    func polish(meeting: Meeting, micURL: URL?, systemURL: URL?, vocabulary: [String]) async throws -> [StoredLine] {
         var pipe: WhisperKit?
         var lastError: Error?
-        for name in models {
+        for name in Self.modelCandidates {
             do {
                 pipe = try await WhisperKit(WhisperModelStore.config(model: name, prewarm: true))
                 break
@@ -33,7 +31,7 @@ actor TranscriptPolisher {
             }
         }
         guard let pipe else {
-            throw PolishError(message: "The speech model couldn’t be loaded. \(lastError?.localizedDescription ?? "")")
+            throw PolishError(message: "Couldn't load the accurate model. \(lastError?.localizedDescription ?? "")")
         }
 
         var options = DecodingOptions()
@@ -73,6 +71,9 @@ actor TranscriptPolisher {
             utterances += try await transcribeStream(pipe: pipe, audio: audio, speaker: "Others",
                                                      options: options, allowed: allowed,
                                                      fallback: scriptFallback, ruSuppress: ruSuppress)
+        }
+        guard !utterances.isEmpty else {
+            throw PolishError(message: "The saved audio contained nothing transcribable.")
         }
         utterances.sort { $0.start < $1.start }
 
@@ -202,7 +203,7 @@ actor TranscriptPolisher {
 
     /// Reads a saved stream back as 16 kHz mono Float (the recorder wrote it
     /// in that shape; resample defensively if a file ever differs).
-    private static func loadAudio(_ url: URL) -> [Float]? {
+    static func loadAudio(_ url: URL) -> [Float]? {
         guard let file = try? AVAudioFile(forReading: url), file.length > 0 else { return nil }
         let format = file.processingFormat
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format,
