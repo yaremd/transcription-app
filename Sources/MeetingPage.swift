@@ -94,7 +94,7 @@ struct MeetingPage: View {
         }
         .sheet(isPresented: $editingTemplates) { TemplateEditorSheet() }
         .sheet(isPresented: $reporting) { ReportProblemView(meeting: meeting).environmentObject(store) }
-        .onAppear { jobs.attend(to: meeting.id) }
+        .onAppear { jobs.attend(to: meeting.id, after: monitor.lastWords(of: meeting.id)) }
         .onDisappear {
             saveYours()
             jobs.leave(meeting.id)
@@ -102,7 +102,7 @@ struct MeetingPage: View {
         .onChange(of: yours) { _, _ in saveYoursSoon() }
         // A step taken off the list takes the line it came from with it.
         .onChange(of: meeting.noteBlocks) { _, saved in
-            if savingYours == nil, let saved, saved != yours { yours = saved }
+            if savingYours == nil, (saved ?? []) != yours { yours = saved ?? [] }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in saveYours() }
         .task(id: said) {

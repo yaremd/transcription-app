@@ -41,7 +41,7 @@ final class EdgeTabPanel: NSPanel {
 struct EdgeTabView: View {
     @ObservedObject var model: EdgeTabModel
     @ObservedObject var monitor: AudioMonitor
-    let openApp: () -> Void
+    let openApp: @MainActor () -> Void
     let hover: (Bool) -> Void
     let drag: (EdgeTabDrag) -> Void
 

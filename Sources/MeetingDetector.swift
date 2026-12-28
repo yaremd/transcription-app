@@ -30,7 +30,6 @@ private let log = Logger(subsystem: "com.yarem.Seal", category: "Meetings")
 final class MeetingDetector: ObservableObject {
     private let monitor: AudioMonitor
     private let settings: AppSettings
-    private let openApp: () -> Void
     private var watcher: CallAudioWatcher?
     private var model = MeetingSessionModel()
     private var endCheck: DispatchWorkItem?
@@ -44,10 +43,9 @@ final class MeetingDetector: ObservableObject {
     /// lands while the meeting is still what the user is thinking about.
     static let endDebounce: TimeInterval = 12
 
-    init(monitor: AudioMonitor, settings: AppSettings, openApp: @escaping () -> Void) {
+    init(monitor: AudioMonitor, settings: AppSettings) {
         self.monitor = monitor
         self.settings = settings
-        self.openApp = openApp
         // Recording state feeds the session model (a recording that overlaps
         // a call is the one eligible for auto-stop) — and any start, from any
         // entry point, retires an open offer.
@@ -136,7 +134,7 @@ final class MeetingDetector: ObservableObject {
             primaryLabel: "Record",
             primary: { [weak self] in
                 self?.monitor.start()
-                self?.openApp()
+                LibraryWindow.show(recording: true)
                 self?.hide()
             },
             secondaryLabel: "Not now",
@@ -153,7 +151,7 @@ final class MeetingDetector: ObservableObject {
             subtitle: "Saved. Open it to read your notes.",
             primaryLabel: "Open",
             primary: { [weak self] in
-                self?.openApp()
+                LibraryWindow.show()
                 self?.hide()
             },
             secondaryLabel: "Dismiss",
@@ -490,9 +488,9 @@ private struct MeetingNudgeView: View {
     let title: String
     let subtitle: String
     let primaryLabel: String
-    let primary: () -> Void
+    let primary: @MainActor () -> Void
     let secondaryLabel: String
-    let secondary: () -> Void
+    let secondary: @MainActor () -> Void
 
     var body: some View {
         HStack(spacing: 12) {

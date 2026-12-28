@@ -165,7 +165,6 @@ final class AudioMonitor: ObservableObject {
     /// nil when not recording. Set once per session, so watching it never
     /// re-renders anything on a per-second cadence.
     @Published var recordingStart: Date?
-    @Published var statusMessage = "Press Start. You and the call will both be transcribed."
     @Published var modelStatus = ""
     @Published var errorMessage: String?
     /// Soft mic conditions (echo-cancellation restart, quiet input) — shown as
@@ -195,6 +194,8 @@ final class AudioMonitor: ObservableObject {
     @Published var liveLines: [String: String] = [:]
     /// Set when Stop saves a meeting — the UI navigates to it and clears this.
     @Published var finishedMeetingID: UUID?
+    /// Stopped with no words yet, and the last ones still being made out.
+    @Published private(set) var isFinishing = false
     let levels = AudioLevels()
     /// Whether this session records system audio — a per-session snapshot of
     /// the setting, so the UI describes the session actually running.
@@ -215,16 +216,9 @@ final class AudioMonitor: ObservableObject {
         }
     }
 
-    // Notes (Stage 3)
-    @Published var notes: String = ""
-    @Published var isGeneratingNotes = false
-    @Published var notesError: String?
-
-    // Human-in-the-loop rough notes + selected template (Stage 4).
-    // Notes are timestamped blocks so each one anchors to the moment of the
-    // conversation it was written in.
+    /// What you type while it runs: timestamped lines, so each one anchors to
+    /// the moment of the conversation it was written in.
     @Published var noteBlocks: [NoteBlock] = [] { didSet { sessionChanged() } }
-    @Published var template: NotesTemplate = .general
     /// A title typed on the live page; saved with the meeting at Stop (and
     /// on every save after), where it outranks the calendar's and the
     /// placeholder the auto-titler later replaces.
@@ -239,8 +233,9 @@ final class AudioMonitor: ObservableObject {
     /// When each kind of moment was last starred on its own, this session.
     private var lastAutoStar: [AutoStar.Reason: Date] = [:]
 
-    /// The notes as plain text — what generation prompts and exports consume.
-    var joinedNotes: String {
+    /// Your lines as plain text, which is what the notes writer and the
+    /// exports read.
+    private var joinedNotes: String {
         noteBlocks.map(\.text)
             .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             .joined(separator: "\n")
@@ -283,39 +278,6 @@ final class AudioMonitor: ObservableObject {
 
     /// A meeting nobody has named yet, while it is still running.
     static let untitled = "New meeting"
-
-    func deleteNoteBlock(_ id: UUID) {
-        noteBlocks.removeAll { $0.id == id }
-    }
-
-    /// The live session's notes as the AI reads them: checkbox state spelled
-    /// out, starred moments marked IMPORTANT and grounded with what was being
-    /// said around them (mirrors Meeting.notesForAI for the saved copy).
-    var notesForAIDuringSession: String {
-        noteBlocks.map { block in
-            switch NoteMark.parse(block.text) {
-            case .plain(let s): return s
-            case .bullet(let s): return "- " + s
-            case .task(let done, let body): return (done ? "[done] " : "[todo] ") + body
-            case .highlight(let s):
-                var line = "★ IMPORTANT"
-                if !s.isEmpty { line += ": " + s }
-                if let near = transcript.min(by: {
-                    abs($0.at.timeIntervalSince(block.at)) < abs($1.at.timeIntervalSince(block.at))
-                }), abs(near.at.timeIntervalSince(block.at)) < 30 {
-                    line += " (said around then: \"\(near.text.prefix(160))\")"
-                }
-                return line
-            case .flagged(let s):
-                return "★ IMPORTANT (flagged by Seal) — " + s
-            }
-        }.joined(separator: "\n")
-    }
-
-    /// Describes where notes are generated, for the UI.
-    var notesEngineLabel: String {
-        settings.usingCloudNotes ? "your cloud model" : "on-device AI"
-    }
 
     // Persistence — hands finished sessions to the on-disk MeetingStore.
     private let store: MeetingStore
@@ -452,6 +414,8 @@ final class AudioMonitor: ObservableObject {
     /// which needs nothing from the main thread, and so can be waited for
     /// even when the main thread is busy being asked to quit.
     private(set) var audioSettling: Task<Void, Never>?
+    /// The other half: what was being said when Stop came is in the meeting.
+    private var lastWords: Task<Void, Never>?
 
     /// This session's transcription decision trail, written next to the
     /// meeting. Always on: it is small, local, and the only thing that explains
@@ -544,12 +508,11 @@ final class AudioMonitor: ObservableObject {
         systemVoicedSeconds = 0
         micVerdictReached = false
         voicedLock.unlock()
-        notes = ""
-        notesError = nil
         noteBlocks = []
         liveTitle = ""
         frames = []
         isPaused = false
+        isFinishing = false
         discarding = false
         sessionStart = Date()
         sessionEnd = sessionStart
@@ -578,7 +541,6 @@ final class AudioMonitor: ObservableObject {
         levels.system = 0
         lastAutoStar = [:]
         isRunning = true
-        statusMessage = "Getting ready…"
         startSlideCatcher()
 
         // Load (and warm up) the model BEFORE capturing, so the first phrase
@@ -594,7 +556,6 @@ final class AudioMonitor: ObservableObject {
                     await MainActor.run {
                         self.appendError("Model load failed: \(error.localizedDescription)")
                         self.modelStatus = ""
-                        self.statusMessage = "Couldn't start."
                         self.isRunning = false
                     }
                     return
@@ -681,12 +642,7 @@ final class AudioMonitor: ObservableObject {
         } catch {
             appendError("Microphone: \(error.localizedDescription)")
         }
-        if settings.captureSystemAudio {
-            system.start()
-            statusMessage = "Listening… speak, and play the call for the \"Others\" side."
-        } else {
-            statusMessage = "Listening… (call audio is off — only your microphone is recorded)."
-        }
+        if settings.captureSystemAudio { system.start() }
     }
 
     /// Applies the microphone choice from Settings or the session popover.
@@ -725,6 +681,7 @@ final class AudioMonitor: ObservableObject {
     }
 
     func stop() {
+        guard isRunning else { return }
         commitDraft()
         #if DEBUG
         if isDemoSession { endDemoSession(); return }
@@ -735,23 +692,43 @@ final class AudioMonitor: ObservableObject {
         // The meeting is saved: the checkpoint that stood in for it can go.
         // If the save failed it stays, and the next launch recovers from it.
         if persistCurrentSession() { store.removeCheckpoint(for: currentMeetingID) }
-        // A session with nothing said and nothing typed saves nothing — its
-        // captures go with it.
-        if !isWorthKeeping { store.deleteFrames(for: currentMeetingID) }
-        statusMessage = isWorthKeeping ? "Saved to your library." : "Stopped."
         autoTitleCurrentSession()
         identifySpeakersAfterStop()
         finish()
     }
 
-    /// Hands a saved session to the window, or says why there is nothing to
-    /// open.
+    /// Hands the saved session to the window. With nothing in it yet, the
+    /// last words may still be on their way through the model, so it waits for
+    /// them before it says that there is nothing to open.
     private func finish() {
-        if isWorthKeeping {
-            finishedMeetingID = currentMeetingID
-        } else {
-            showNotice("Nothing was said, so there was nothing to save.")
+        guard !isWorthKeeping else { return finishedMeetingID = currentMeetingID }
+        let meetingID = currentMeetingID, words = lastWords
+        isFinishing = true
+        Task { @MainActor [weak self] in
+            await words?.value
+            guard let self else { return }
+            if self.currentMeetingID == meetingID {
+                self.commitDraft()   // typed while it was being finished
+                if !self.store.meetings.contains(where: { $0.id == meetingID }) { self.persistCurrentSession() }
+                self.isFinishing = false
+            }
+            if self.store.meetings.contains(where: { $0.id == meetingID }) {
+                if self.currentMeetingID == meetingID { self.finishedMeetingID = meetingID }
+            } else {
+                // Nothing said and nothing typed saves nothing, and what was
+                // on the screen goes with it.
+                self.store.deleteFrames(for: meetingID)
+                if self.currentMeetingID == meetingID {
+                    self.showNotice("Seal didn't hear anyone speak, so there was no meeting to save.")
+                }
+            }
         }
+    }
+
+    /// The last words of a meeting that was just stopped, on their way. Nil
+    /// for any other.
+    func lastWords(of meeting: UUID) -> Task<Void, Never>? {
+        meeting == currentMeetingID && !isRunning ? lastWords : nil
     }
 
     /// After Stop: tell the far side's voices apart in the saved system audio
@@ -791,21 +768,18 @@ final class AudioMonitor: ObservableObject {
     func resetFinishedSession() {
         guard !isRunning else { return }
         draft.text = ""
-        guard !transcript.isEmpty || !noteBlocks.isEmpty || !notes.isEmpty || !liveLines.isEmpty else { return }
+        guard !transcript.isEmpty || !noteBlocks.isEmpty || !liveLines.isEmpty else { return }
         currentMeetingID = UUID()
         titlingMeetingID = nil
         transcript = []
         liveLines = [:]
         liveUtterance = [:]
         recentCommits = []
-        notes = ""
-        notesError = nil
         noteBlocks = []
         liveTitle = ""
         frames = []
         errorMessage = nil
         clearNotice()
-        statusMessage = "Press Start. You and the call will both be transcribed."
     }
 
     /// Names the finished session after its content ("New transcription" →
@@ -852,10 +826,8 @@ final class AudioMonitor: ObservableObject {
             systemStream?.flush()
             levels.mic = 0
             levels.system = 0
-            statusMessage = "Paused."
         } else {
             timeline.resume()
-            statusMessage = "Listening…"
         }
     }
 
@@ -878,11 +850,9 @@ final class AudioMonitor: ObservableObject {
         }
         transcript = []
         liveLines = [:]
-        notes = ""
         noteBlocks = []
         draft.text = ""
         frames = []
-        statusMessage = "Discarded."
     }
 
     /// Ends capture. `flush` is true for Stop — what is buffered is transcribed
@@ -929,13 +899,17 @@ final class AudioMonitor: ObservableObject {
             marker?.release()
         }
         audioSettling = audio
-        settling = Task { [store] in
-            await audio.value
-            await MainActor.run { store.audioDidChange() }
+        let words = Task {
             for stream in streams { await stream.drain() }
             // A commit reports on the main queue; one turn of it and the last
             // line is in the transcript, and saved.
             await MainActor.run {}
+        }
+        lastWords = words
+        settling = Task { [store] in
+            await audio.value
+            await MainActor.run { store.audioDidChange() }
+            await words.value
         }
         levels.mic = 0
         levels.system = 0
@@ -949,50 +923,6 @@ final class AudioMonitor: ObservableObject {
             await transcriber.setDiagnostics(nil)
             finished?.write("session end")
             finished?.close()
-        }
-    }
-
-    /// Sends the finished transcript to the local LLM and produces notes.
-    func generateNotes() {
-        let text = transcript
-            .map { "\($0.speaker): \($0.text)" }
-            .joined(separator: "\n")
-        guard !text.isEmpty else {
-            notesError = "There's no transcript to summarize yet."
-            return
-        }
-        notes = ""
-        notesError = nil
-        isGeneratingNotes = true
-        let hint = language.notesHint
-        let jotted = notesForAIDuringSession
-        let tmpl = template
-        let backend: NotesBackend = settings.usingCloudNotes
-            ? .cloudOpenAICompatible(baseURL: settings.cloudBaseURL, apiKey: settings.cloudAPIKey, model: settings.cloudModel)
-            : .localEmbedded(model: settings.embeddedModelID)
-        let meetingID = currentMeetingID
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                let result = try await self.notesGenerator.generate(transcript: text, userNotes: jotted, template: tmpl, languageHint: hint, backend: backend)
-                await MainActor.run {
-                    self.isGeneratingNotes = false
-                    if self.currentMeetingID == meetingID {
-                        self.notes = result
-                        self.persistCurrentSession()   // save the generated notes into the stored meeting
-                    } else if var meeting = self.store.meetings.first(where: { $0.id == meetingID }) {
-                        // The screen moved on to a new session meanwhile —
-                        // the notes still belong to their meeting.
-                        meeting.notes = result
-                        self.store.save(meeting)
-                    }
-                }
-            } catch {
-                await MainActor.run {
-                    self.isGeneratingNotes = false
-                    if self.currentMeetingID == meetingID { self.notesError = error.localizedDescription }
-                }
-            }
         }
     }
 
@@ -1079,10 +1009,11 @@ final class AudioMonitor: ObservableObject {
         let frame = ScreenFrame(at: at, text: text, sourceApp: sourceApp, fileName: fileName,
                                 caught: caught ? true : nil)
         await MainActor.run {
+            // Read after Stop, it joins the saved meeting.
+            store.update(meetingID) { $0.frames = (($0.frames ?? []) + [frame]).sorted { $0.at < $1.at } }
             guard currentMeetingID == meetingID else { return }   // the session moved on
             frames.append(frame)
             frames.sort { $0.at < $1.at }
-            if store.meetings.contains(where: { $0.id == meetingID }) { persistCurrentSession() }
             let lines = text.split(separator: "\n").count
             diagnosticsLog?.write("screen: \(caught ? "caught" : "captured") \(sourceApp ?? "display"), \(text.count) chars in \(lines) lines")
             if caught, !settings.slideCatchIntroduced {
@@ -1131,12 +1062,11 @@ final class AudioMonitor: ObservableObject {
         clearNotice()
         transcript = []
         liveLines = [:]
-        notes = ""
-        notesError = nil
         noteBlocks = []
         liveTitle = ""
         frames = []
         isPaused = false
+        isFinishing = false
         discarding = false
         sessionStart = Date()
         sessionEnd = sessionStart
@@ -1144,7 +1074,6 @@ final class AudioMonitor: ObservableObject {
         currentMeetingID = UUID()
         begin(for: event)
         isRunning = true
-        statusMessage = "Listening…"
         // The scripted session is kept on disk like a real one, so what a
         // crash leaves behind — and what the next launch makes of it — can be
         // seen without a microphone.
@@ -1196,18 +1125,40 @@ final class AudioMonitor: ObservableObject {
         teardownCapture(flush: true)
         sessionEnd = Date()
         if persistCurrentSession() { store.removeCheckpoint(for: currentMeetingID) }
-        statusMessage = isWorthKeeping ? "Saved to your library." : "Stopped."
         finish()
     }
     #endif
 
-    /// Saves the current session as a meeting (idempotent by id). Called after
-    /// Stop, when a late transcript line arrives, and after notes are generated.
-    /// False only when there was something to save and the disk refused it.
+    /// Saves the session as a meeting, once, when it ends. False only when
+    /// there was something to save and the disk refused it.
     @discardableResult
     private func persistCurrentSession() -> Bool {
         guard let meeting = sessionMeeting(endingAt: sessionEnd) else { return true }
         return store.save(meeting)
+    }
+
+    /// A line that landed after Stop. It joins the saved meeting and changes
+    /// nothing else there: the meeting's page is open by then, and may have
+    /// been typed on. A meeting that isn't in the library was still waiting
+    /// for its first words, or has been deleted, and then it stays deleted.
+    func saveLateLine() {
+        if store.meetings.contains(where: { $0.id == currentMeetingID }) {
+            store.update(currentMeetingID) { $0.lines = storedLines }
+        } else if isFinishing {
+            persistCurrentSession()
+        }
+        autoTitleCurrentSession()   // there is more to go by now
+    }
+
+    /// The transcript as a saved meeting keeps it. Each line's time is what
+    /// lets a note jump to the moment it was written in, and its id is what
+    /// Ask's conversation remembers it by, so the saved copy goes on with the
+    /// conversation the live one began.
+    private var storedLines: [StoredLine] {
+        transcript.map {
+            StoredLine(id: $0.id, speaker: $0.speaker, text: $0.text, at: $0.at,
+                       start: $0.startOffset, end: $0.endOffset)
+        }
     }
 
     // MARK: - Keeping a running session on disk
@@ -1263,46 +1214,26 @@ final class AudioMonitor: ObservableObject {
 
     /// The session as a Meeting: what Stop saves, and what a checkpoint
     /// carries while the recording runs. Nil until something has been said or
-    /// typed. Preserves an existing title/notes so a re-save never clobbers
-    /// them.
+    /// typed.
     private func sessionMeeting(endingAt end: Date) -> Meeting? {
         guard isWorthKeeping else { return nil }
-        // Carry each line's commit time into the saved meeting — it's what lets
-        // notes anchor to the transcript moment they were written in. Without
-        // it every saved line has a nil timestamp and note→transcript jumps
-        // have nothing to aim at.
-        // The live line's id is kept too: Ask's conversation remembers lines
-        // by id, so the meeting's saved copy continues the conversation its
-        // live copy started instead of re-reading the whole transcript.
-        let lines = transcript.map {
-            StoredLine(id: $0.id, speaker: $0.speaker, text: $0.text, at: $0.at,
-                       start: $0.startOffset, end: $0.endOffset)
-        }
-        let existing = store.meetings.first { $0.id == currentMeetingID }
-        let joined = joinedNotes
-        let jottedToStore: String? = joined.isEmpty ? existing?.userNotes : joined
-        let blocksToStore: [NoteBlock]? = noteBlocks.isEmpty ? existing?.noteBlocks : noteBlocks
+        let yours = joinedNotes
         var meeting = Meeting(
             id: currentMeetingID,
-            title: Meeting.startingTitle(existing: liveTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                                    ? existing?.title : liveTitle,
+            title: Meeting.startingTitle(existing: liveTitle.trimmingCharacters(in: .whitespacesAndNewlines),
                                          calendar: sessionEvent?.title),
             date: sessionStart,
             duration: max(0, end.timeIntervalSince(sessionStart)),
             language: language.rawValue,
-            lines: lines,
-            notes: notes.isEmpty ? (existing?.notes ?? "") : notes,
-            userNotes: jottedToStore,
-            noteBlocks: blocksToStore,
-            templateID: template.id,
-            tags: existing?.tags,
-            folder: existing?.folder,
-            actionItems: existing?.actionItems,
-            calendarTitle: sessionEvent?.title ?? existing?.calendarTitle,
-            calendarAttendees: sessionEvent?.attendees ?? existing?.calendarAttendees,
-            frames: frames.isEmpty ? existing?.frames : frames)
+            lines: storedLines,
+            notes: "",
+            userNotes: yours.isEmpty ? nil : yours,
+            noteBlocks: noteBlocks.isEmpty ? nil : noteBlocks,
+            calendarTitle: sessionEvent?.title,
+            calendarAttendees: sessionEvent?.attendees,
+            frames: frames.isEmpty ? nil : frames)
         // Checkbox notes taken during the call flow into the action items.
-        meeting.syncActionItems(fromNoteBlocks: blocksToStore)
+        meeting.syncActionItems(fromNoteBlocks: meeting.noteBlocks)
         return meeting
     }
 
@@ -1346,12 +1277,7 @@ final class AudioMonitor: ObservableObject {
                 }
                 guard let text, !self.discarding else { return }   // silence, or dropped session
                 self.commitLine(speaker: speaker, text: text, timing: timing)
-                if !self.isRunning {
-                    // A late line landed after Stop: save it, and (re)try the
-                    // auto-title now that there is more/any content.
-                    self.persistCurrentSession()
-                    self.autoTitleCurrentSession()
-                }
+                if !self.isRunning { self.saveLateLine() }
             }
         }
         return stream

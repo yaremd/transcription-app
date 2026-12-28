@@ -55,13 +55,20 @@ final class MeetingJobs: ObservableObject {
     // MARK: - Opening a meeting
 
     /// A saved meeting's page opened. Notes that were never written are
-    /// written now; notes that were cleared stay clear until asked for.
-    func attend(to id: UUID) {
-        guard !staged, let meeting = meeting(id), !meeting.lines.isEmpty else { return }
-        if !meeting.hasNotes, meeting.generatedNotes == nil {
-            write(id)
-        } else if !isWriting(id) {
-            catchUp(id)
+    /// written now; notes that were cleared stay clear until asked for. A
+    /// meeting that was only just stopped may still be waiting for its last
+    /// words, and the notes wait with it.
+    func attend(to id: UUID, after lastWords: Task<Void, Never>? = nil) {
+        guard !staged, let meeting = meeting(id) else { return }
+        if meeting.hasNotes || meeting.generatedNotes != nil {
+            if !meeting.lines.isEmpty, !isWriting(id) { catchUp(id) }
+        } else if !meeting.lines.isEmpty {
+            write(id, after: lastWords)
+        } else if let lastWords {
+            Task {
+                await lastWords.value
+                write(id)
+            }
         }
     }
 
@@ -82,15 +89,17 @@ final class MeetingJobs: ObservableObject {
     /// Writes the meeting's notes from its transcript and your own lines, in
     /// the shape of a template. They appear on the page as they are written.
     /// The first time, the next steps are looked for right after.
-    func write(_ id: UUID, as templateID: String? = nil) {
+    func write(_ id: UUID, as templateID: String? = nil, after lastWords: Task<Void, Never>? = nil) {
         guard !staged, let meeting = meeting(id), !meeting.lines.isEmpty, !isWriting(id) else { return }
-        let firstTime = meeting.generatedNotes == nil && !meeting.hasNotes
-        let chosen = templateID ?? meeting.templateID ?? NotesTemplate.general.id
         begin(.notes, id)
         writing[id] = ""
-        let transcript = meeting.aiTranscript(userName: settings.userName)
-        let yours = meeting.notesForAI, hint = hint(for: meeting), backend = settings.notesBackend
         Task {
+            await lastWords?.value
+            let meeting = self.meeting(id) ?? meeting
+            let firstTime = meeting.generatedNotes == nil && !meeting.hasNotes
+            let chosen = templateID ?? meeting.templateID ?? NotesTemplate.general.id
+            let transcript = meeting.aiTranscript(userName: settings.userName)
+            let yours = meeting.notesForAI, hint = hint(for: meeting), backend = settings.notesBackend
             do {
                 let text = try await generator.generate(
                     transcript: transcript, userNotes: yours, template: NotesTemplate.byID(chosen),

@@ -47,11 +47,15 @@ struct LivePage: View {
             } bar: {
                 BarStack {
                     SessionNotices(monitor: monitor)
-                    AskBar(context: context, prompt: "Ask what you missed", actions: actions,
-                           addToNotes: monitor.addNoteBlock, draft: AskStore.shared.draft(for: monitor.currentMeetingID)) {
-                        BarClock(monitor: monitor)
-                    } trailing: {
-                        StopButton(monitor: monitor)
+                    if monitor.isFinishing {
+                        BarNotice(text: "Writing down the last words", kind: .busy)
+                    } else {
+                        AskBar(context: context, prompt: "Ask what you missed", actions: actions,
+                               addToNotes: monitor.addNoteBlock, draft: AskStore.shared.draft(for: monitor.currentMeetingID)) {
+                            BarClock(monitor: monitor)
+                        } trailing: {
+                            StopButton(monitor: monitor)
+                        }
                     }
                 }
             }

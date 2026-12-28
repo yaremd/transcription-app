@@ -9,11 +9,12 @@ import AppKit
 @MainActor
 enum DemoDriver {
     static func start() {
-        guard DemoMode.isActive, let path = ProcessInfo.processInfo.environment["SEAL_DEMO_STEPS"],
+        guard DemoMode.isActive, !started, let path = ProcessInfo.processInfo.environment["SEAL_DEMO_STEPS"],
               let script = try? String(contentsOfFile: path, encoding: .utf8) else { return }
         if let url = DemoMode.container?.appendingPathComponent("pid") {
             try? "\(ProcessInfo.processInfo.processIdentifier)".write(to: url, atomically: true, encoding: .utf8)
         }
+        started = true
         Task { @MainActor in
             await waitForWindow()
             for line in script.components(separatedBy: .newlines) {
@@ -25,7 +26,34 @@ enum DemoDriver {
         }
     }
 
-    private static var window: NSWindow? { NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) } }
+    /// Once: a window opened again later doesn't begin the steps anew.
+    private static var started = false
+    private static var window: NSWindow? { LibraryWindow.current }
+
+    /// The size of the window once it has been moved out of sight.
+    private static var away: NSSize?
+
+    /// Off every screen: nobody sees it, and it draws all the same, as the
+    /// window in front without being it.
+    private static func moveAway(_ window: NSWindow) {
+        guard let size = away else { return }
+        let left = NSScreen.screens.map(\.frame.minX).min() ?? 0
+        window.setFrame(NSRect(x: left - size.width - 200, y: 100, width: size.width, height: size.height),
+                        display: true, animate: false)
+        window.alphaValue = 1
+        window.becomeMain()
+        window.becomeKey()
+    }
+
+    /// A window that comes up later is never seen on the way there.
+    static func arrived(_ window: NSWindow) {
+        guard DemoMode.isActive, away != nil else { return }
+        window.alphaValue = 0
+        Task { @MainActor in
+            await pause(0.4)
+            moveAway(window)
+        }
+    }
 
     private static func waitForWindow() async {
         for _ in 0..<100 where window == nil { await pause(0.05) }
@@ -55,15 +83,9 @@ enum DemoDriver {
         switch words[0] {
         case "wait": await pause(numbers.first ?? 0.5)
         case "away":
-            // Off every screen: nobody sees it, and it draws all the same.
             guard let window else { return }
-            let left = NSScreen.screens.map(\.frame.minX).min() ?? 0
-            let size = numbers.count == 2 ? NSSize(width: numbers[0], height: numbers[1]) : window.frame.size
-            window.setFrame(NSRect(x: left - size.width - 200, y: 100, width: size.width, height: size.height),
-                            display: true, animate: false)
-            // Draws as the window in front, without being it.
-            window.becomeMain()
-            window.becomeKey()
+            away = numbers.count == 2 ? NSSize(width: numbers[0], height: numbers[1]) : window.frame.size
+            moveAway(window)
             await pause(0.2)
         case "click", "rclick":
             guard numbers.count >= 2 else { return }
@@ -116,8 +138,22 @@ enum DemoDriver {
             await pause(0.15)
             try? "\(window.windowNumber) \(rest)".write(to: url, atomically: true, encoding: .utf8)
             for _ in 0..<200 where FileManager.default.fileExists(atPath: url.path) { await pause(0.05) }
+        // The window closed, and Seal opened again: from its own menus and
+        // prompts, or by a click on its icon in the Dock.
+        case "close":
+            window?.performClose(nil)
+            await pause(0.6)
+        case "open":
+            LibraryWindow.show(recording: rest == "recording")
+            await pause(1)
+        case "dock":
+            let event = NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEReopenApplication),
+                                               targetDescriptor: .currentProcess(), returnID: AEReturnID(kAutoGenerateReturnID),
+                                               transactionID: AETransactionID(kAnyTransactionID))
+            _ = try? event.sendEvent(options: .noReply, timeout: 2)
+            await pause(1)
         case "windows":
-            say(NSApp.windows.map { "\($0.windowNumber) \(type(of: $0)) \($0.frame) visible=\($0.isVisible) key=\($0.isKeyWindow)" }
+            say(NSApp.windows.filter { $0.level != .statusBar && !$0.className.contains("StatusBar") }.map { "\($0.windowNumber) \(type(of: $0)) \($0.frame) visible=\($0.isVisible) key=\($0.isKeyWindow)" }
                 .joined(separator: "\n"))
         case "read": await read(rest, numbers)
         case "pick":
@@ -230,9 +266,10 @@ enum DemoDriver {
     /// them here instead.
     private static func read(_ name: String, _ place: [Double]) async {
         guard place.count == 2 else { return }
-        var held: NSMenu?
+        final class Held: @unchecked Sendable { var menu: NSMenu? }
+        let held = Held()
         let hold = NotificationCenter.default.addObserver(forName: .init("SealDemoMenu"), object: nil, queue: nil) { note in
-            held = note.object as? NSMenu
+            held.menu = note.object as? NSMenu
         }
         let right = name.hasPrefix("right")
         mouse(right ? .rightMouseDown : .leftMouseDown, place[0], place[1])
@@ -240,7 +277,7 @@ enum DemoDriver {
         if !right { mouse(.leftMouseUp, place[0], place[1]) }
         await pause(0.5)
         NotificationCenter.default.removeObserver(hold)
-        guard let menu = held else { return say("no menu \(name)") }
+        guard let menu = held.menu else { return say("no menu \(name)") }
         found = [:]
         func lines(_ menu: NSMenu, _ depth: Int) -> [String] {
             menu.delegate?.menuNeedsUpdate?(menu)

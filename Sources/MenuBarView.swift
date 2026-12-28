@@ -29,8 +29,7 @@ struct MenuBarView: View {
         Divider()
 
         Button("Open Seal") {
-            NSApp.activate()
-            NSApp.windows.first?.makeKeyAndOrderFront(nil)
+            LibraryWindow.show()
         }
 
         Button("Quit Seal") {

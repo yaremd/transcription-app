@@ -23,14 +23,15 @@ struct LocalScribeApp: App {
     private let updatePolicy: UpdatePolicy
     @StateObject private var updaterViewModel: CheckForUpdatesViewModel
 
+    /// The library window's scene, so it can be opened again once closed.
+    static let mainWindowID = "main"
+    @Environment(\.openWindow) private var openWindow
+
     /// True when the test runner launched this process. The app hosts the unit
     /// tests, so its startup work runs at test startup too — and a test run has
     /// no business fetching the appcast, listening for meetings, or putting a
     /// floating panel on screen. (What actually blocked the runner was the
-    /// Keychain read in `AppSettings.init`; see `Keychain.isUnderTest`.)
-    /// The library window's scene, so File → New Meeting can bring it back.
-    static let mainWindowID = "main"
-
+    /// Keychain read in `AppSettings.init`; see `Keychain.isOffLimits`.)
     static var isRunningTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
@@ -72,10 +73,7 @@ struct LocalScribeApp: App {
         _entitlements = StateObject(wrappedValue: entitlements)
         _jobs = StateObject(wrappedValue: MeetingJobs(store: store, settings: settings, vocabulary: vocabulary,
                                                       entitlements: entitlements))
-        _detector = StateObject(wrappedValue: MeetingDetector(monitor: monitor, settings: settings, openApp: {
-            NSApp.activate(ignoringOtherApps: true)
-            NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) }?.makeKeyAndOrderFront(nil)
-        }))
+        _detector = StateObject(wrappedValue: MeetingDetector(monitor: monitor, settings: settings))
     }
 
     var body: some Scene {
@@ -96,6 +94,7 @@ struct LocalScribeApp: App {
                 // creates them — an @StateObject that body never reads may never
                 // be realized, and then no pill / no meeting nudge would appear.
                 .onAppear {
+                    LibraryWindow.open = { openWindow(id: Self.mainWindowID) }
                     // A demo run must never listen for calls: with auto-start
                     // on, a screenshot instance once recorded 20 s of whatever
                     // the Mac was playing into its scratch container.
@@ -236,10 +235,6 @@ final class FloatingPillController: ObservableObject {
             .store(in: &cancellables)
     }
 
-    private var mainWindow: NSWindow? {
-        NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) }
-    }
-
     /// Called once from the app body — makes sure the controller exists and
     /// has evaluated the current window state.
     func ensureActive() {
@@ -280,7 +275,7 @@ final class FloatingPillController: ObservableObject {
 
     private func show() {
         if panel == nil { panel = makePanel() }
-        screen = Self.savedScreen ?? mainWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first
+        screen = Self.savedScreen ?? LibraryWindow.current?.screen ?? NSScreen.main ?? NSScreen.screens.first
         place(width: model.expanded ? model.openWidth : Self.collapsedWidth)
         panel?.orderFrontRegardless()
     }
@@ -295,13 +290,7 @@ final class FloatingPillController: ObservableObject {
     private func makePanel() -> EdgeTabPanel {
         let content = EdgeTabView(
             model: model, monitor: monitor,
-            openApp: { [weak self] in
-                NSApp.activate(ignoringOtherApps: true)
-                if let window = self?.mainWindow {
-                    if window.isMiniaturized { window.deminiaturize(nil) }
-                    window.makeKeyAndOrderFront(nil)
-                }
-            },
+            openApp: { LibraryWindow.show(recording: true) },
             hover: { [weak self] inside in self?.hover(inside) },
             drag: { [weak self] phase in self?.drag(phase) })
         let hosting = NSHostingView(rootView: content)

@@ -41,9 +41,13 @@ struct RootView: View {
             // samples the desktop behind the window.
             .toolbarBackground(.hidden, for: .windowToolbar)
             .background { Theme.background.ignoresSafeArea() }
+            .background { LibraryWindow.Mark() }
             .modifier(RecorderWatch(monitor: monitor, place: $place))
             // File → New Meeting (⌘N), from anywhere.
             .onReceive(NotificationCenter.default.publisher(for: .sealNewMeeting)) { _ in record(nil) }
+            .onReceive(NotificationCenter.default.publisher(for: .sealShowRecording)) { _ in
+                if monitor.isRunning { go(.live) }
+            }
             .onAppear { Self.onScreen += 1 }
             .onDisappear { Self.onScreen -= 1 }
             .onAppear(perform: begin)
@@ -171,11 +175,16 @@ private struct RecorderWatch: ViewModifier {
             .onChange(of: monitor.isRunning) { _, running in
                 if running {
                     if place == .home { place = .live }
-                } else if place == .live, monitor.finishedMeetingID == nil {
+                } else if place == .live, monitor.finishedMeetingID == nil, !monitor.isFinishing {
                     place = .home
                 }
             }
-            .onChange(of: monitor.finishedMeetingID) { _, id in
+            .onChange(of: monitor.isFinishing) { _, finishing in
+                if !finishing, place == .live, monitor.finishedMeetingID == nil, !monitor.isRunning { place = .home }
+            }
+            // Also when the window opens after a Stop that came from the menu
+            // bar: the meeting is what it is opened for.
+            .onChange(of: monitor.finishedMeetingID, initial: true) { _, id in
                 guard let id else { return }
                 monitor.finishedMeetingID = nil
                 place = .meeting(id)
@@ -202,7 +211,7 @@ extension RootView {
         // "1280x800": the window's size, which nothing can drag either.
         if let size = env["SEAL_DEMO_WINDOW"]?.split(separator: "x").compactMap({ Double($0) }), size.count == 2 {
             later(0.3) {
-                guard let window = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }),
+                guard let window = LibraryWindow.current,
                       let screen = window.screen ?? NSScreen.main else { return }
                 window.setFrame(NSRect(x: screen.visibleFrame.midX - size[0] / 2, y: screen.visibleFrame.midY - size[1] / 2,
                                        width: size[0], height: size[1]), display: true, animate: false)
