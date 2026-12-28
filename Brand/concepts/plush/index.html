@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Новий Seal: маскот і лого</title>
+<meta name="claude:search" content="Interactive brand prototype for Seal, a Mac meeting-notes app: a lime plush 3D seal mascot that listens, writes notes, holds a wax seal, keeps secrets and sleeps, and reacts when clicked or petted. Below it are three logo directions at real sizes and mock-ups of where the mascot lives in the app. In Ukrainian.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600&family=Onest:wght@400;500;650&display=swap">
+<style>
+:root{color-scheme:light;--forest:#0A2A21;--lime:#D3F36B;--ink:#0E1512;--mist:#F5F6F1;--wax:#C9503C}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--forest);color:var(--ink);font:17px/1.55 Onest,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(32px,4.6vw,52px);line-height:1.05;font-weight:650;letter-spacing:-.025em}
+h2{font-size:clamp(30px,4vw,44px);line-height:1.08;font-weight:650;letter-spacing:-.02em}
+h3{font-size:20px;line-height:1.25;font-weight:650}
+button{font:500 16px/1 Onest,system-ui,sans-serif;cursor:pointer;border:0}
+button:focus-visible,canvas:focus-visible{outline:3px solid var(--wax);outline-offset:3px}
+.in{max-width:1180px;margin:auto;padding:0 24px}
+/* сцена */
+.stage{position:relative;color:#EFFAD8;transition:background .5s;background:var(--forest);padding:36px 0 40px;text-align:center}
+.stage p{color:#C6D6C4;margin:10px auto 0;max-width:46ch}
+#sea{display:block;width:min(100%,900px);height:min(62vh,600px);min-height:360px;margin:0 auto;border-radius:24px;-webkit-tap-highlight-color:transparent}
+#say{height:28px;font-weight:500;color:var(--lime)}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:14px}
+.pill{min-height:44px;padding:0 18px;border-radius:99px;background:#ffffff14;color:#EFFAD8;transition:background .15s}
+.pill:hover{background:#ffffff26}
+.pill[aria-pressed=true]{background:var(--lime);color:var(--ink)}
+.coat{width:44px;height:44px;border-radius:50%;border:3px solid #ffffff2e;padding:0}
+.coat[aria-pressed=true]{border-color:#fff}
+.stage.light{background:#E4EBDD;color:var(--ink)}.stage.light p{color:#3d4b43}.stage.light #say{color:#14513C}
+.stage.light .pill{background:#0a2a2114;color:var(--ink)}.stage.light .pill[aria-pressed=true]{background:var(--forest);color:var(--lime)}
+.stage.light .coat{border-color:#0a2a2130}.stage.light .coat[aria-pressed=true]{border-color:var(--forest)}
+/* лого */
+.logo{background:var(--mist);padding:72px 0}
+.logo .lead{max-width:58ch;margin-top:14px}
+.opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px;margin-top:44px}
+.big{display:block;width:100%;max-width:300px;aspect-ratio:1;border-radius:22.5%;overflow:hidden}
+.big img,.big svg{display:block;width:100%;height:100%}
+.shade{box-shadow:0 18px 40px -14px #0a2a2170}
+.opts h3{margin:22px 0 6px}.opts p{font-size:16px}
+.sizes{display:flex;align-items:flex-end;gap:14px;margin-top:18px}
+.sizes>*{display:block;border-radius:22.5%;overflow:hidden;flex:none}
+.sizes img,.sizes svg{display:block;width:100%;height:100%}
+.locks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:56px;border-radius:22px;overflow:hidden}
+.lock{display:flex;align-items:center;justify-content:center;gap:16px;padding:44px 16px;font:600 clamp(38px,5vw,60px)/1 Fredoka,Onest,sans-serif;letter-spacing:-.01em}
+.lock svg{width:1.12em;height:1.12em;flex:none}
+/* застосунок */
+.app{background:var(--lime);padding:72px 0}
+.app .lead{max-width:60ch;margin-top:14px}
+.scr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:40px}
+.win{position:relative;height:380px;border-radius:16px;background:#FCFDFB;box-shadow:0 0 0 1px #0e151218,0 24px 50px -24px #0a2a2155;overflow:hidden;font-size:15px}
+.win canvas{display:block}
+.bar{position:absolute;left:14px;right:14px;bottom:14px;height:46px;border-radius:99px;background:#fff;box-shadow:0 0 0 1px #0e151216,0 6px 18px #0a2a2118;display:flex;align-items:center;justify-content:space-between;padding:0 5px 0 18px;color:#676B66}
+.bar b{background:#14513C;color:#fff;border-radius:99px;padding:8px 16px;font-weight:500}
+.empty{text-align:center;padding-top:26px}.empty canvas{width:100%;height:210px}.empty p{color:#676B66;padding:0 24px}
+.desk{background:linear-gradient(160deg,#9db8ad,#dfe6cf)}
+.tab{position:absolute;right:0;top:96px;display:flex;align-items:center;background:#fff;border-radius:22px 0 0 22px;box-shadow:0 10px 30px #0a2a2140;padding:0 0 0 16px;height:104px;font-weight:500;font-variant-numeric:tabular-nums}
+.tab i{width:10px;height:10px;border-radius:50%;background:#DC3E42;margin-right:9px}
+.tab canvas{width:130px;height:104px}
+.note{padding:26px 24px}.note h3{margin-bottom:12px}.note li{margin:6px 0}.note ul{margin:0;padding-left:20px;color:#4c524d}
+.note canvas{position:absolute;right:-14px;bottom:0;width:210px;height:210px}
+.scr h3{margin:20px 0 4px}.scr .t{font-size:16px;color:#3b443e}
+@media(max-width:820px){.opts,.scr{grid-template-columns:minmax(0,1fr)}.opts{gap:52px}.locks{grid-template-columns:minmax(0,1fr)}.lock{padding:30px}#sea{height:52vh}.scr>div{max-width:420px;width:100%;margin:auto}}
+</style></head><body>
+
+<section class="stage" id="stage"><div class="in">
+<h1>Торкнись тюленя</h1>
+<p>Ніс, щока, живіт, голова, ласт: на кожне місце своя реакція. Проведи по хутру, щоб погладити.</p>
+</div>
+<canvas id="sea" tabindex="0" role="button" aria-label="Тюлень Seal. Натисни, щоб він відреагував"></canvas>
+<div class="in">
+<div id="say" aria-live="polite"></div>
+<div class="row" id="modes"></div>
+<div class="row" id="coats"></div>
+</div></section>
+
+<section class="logo"><div class="in">
+<h2>Лого виростає з тюленя</h2>
+<p class="lead">Без рота: він усе чує і нічого не переказує. Очі, ніс і пухкі щічки працюють навіть у 16 пікселях.</p>
+<div class="opts">
+ <div><span class="big shade"><img src="icon-fur.webp" alt="Іконка: пухнаста лаймова мордочка на весь квадрат"></span>
+  <h3>А. Іконка і є тюлень</h3><p>Хутро заповнює весь квадрат. У Dock її легко знайти за кольором, а очі видно навіть у найменшому розмірі. Моя рекомендація.</p><div class="sizes" data-i="icon-fur.webp"></div></div>
+ <div><span class="big shade" style="background:var(--forest)"><img src="icon-peek.webp" alt="Іконка: тюлень визирає знизу на темно-зеленому"></span>
+  <h3>Б. Визирає</h3><p>Видно силует і плямки. Ближче до теперішньої іконки, тому зміна м’якша, але дрібно він губиться.</p><div class="sizes" data-i="icon-peek.webp" data-b="1"></div></div>
+ <div><span class="big shade" data-flat="1"></span>
+  <h3>В. Плаский знак</h3><p>Та сама мордочка без хутра. Знадобиться в будь-якому разі: рядок меню, сайт, друк в один колір.</p><div class="sizes" data-f="1"></div></div>
+</div>
+<div class="locks">
+ <div class="lock" style="background:var(--forest);color:var(--lime)"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="#mono"/></svg>Seal</div>
+ <div class="lock" style="background:#fff;color:#14513C"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="#mono"/></svg>Seal</div>
+ <div class="lock" style="background:var(--wax);color:#fff"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="#mono"/></svg>Seal</div>
+</div>
+</div></section>
+
+<section class="app"><div class="in">
+<h2>Де він живе в застосунку</h2>
+<p class="lead">Він показує стан замість напису і не заважає працювати: на сторінці з нотатками під час дзвінка його немає. Тексти на екранах вигадані.</p>
+<div class="scr">
+ <div><div class="win"><div class="empty"><canvas id="m1"></canvas><h3>Поки тихо</h3><p>Запиши першу зустріч</p></div><div class="bar"><span>Запитай що завгодно</span><b>Запис</b></div></div>
+  <h3>Порожній екран</h3><p class="t">Спить. Клікни, і він підстрибне.</p></div>
+ <div><div class="win desk"><div class="tab"><i></i>12:48<canvas id="m2"></canvas></div></div>
+  <h3>Вкладка збоку під час запису</h3><p class="t">Хутро хвилюється від голосу, тож одразу видно, що звук є.</p></div>
+ <div><div class="win note"><h3>Планування запуску</h3><ul><li>Реліз у четвер</li><li>Оля готує лист</li><li>Ціни вирішимо завтра</li></ul><canvas id="m3"></canvas></div>
+  <h3>Нотатки готові</h3><p class="t">Приносить сургучну печатку: усе збережено на цьому Mac.</p></div>
+</div></div></section>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<path id="mono" fill="currentColor" fill-rule="evenodd" d="M120 22C172 22 188 74 201 122C211 158 224 176 224 194C224 212 210 218 190 218H50C30 218 16 212 16 194C16 176 29 158 39 122C52 74 68 22 120 22ZM81 94a11 13 0 1 0 .01 0ZM159 94a11 13 0 1 0 .01 0ZM94 140C94 130 103 126 110 126C116 126 118 130 120 130C122 130 124 126 130 126C137 126 146 130 146 140C146 152 128 162 120 162C112 162 94 152 94 140ZM82 142L54 146A4.5 4.5 0 0 0 55.3 155L83.3 151A4.5 4.5 0 0 0 82 142ZM158 142L186 146A4.5 4.5 0 0 1 184.7 155L156.7 151A4.5 4.5 0 0 1 158 142ZM84 158L62 170A4.5 4.5 0 0 0 66.3 178L88.3 166A4.5 4.5 0 0 0 84 158ZM156 158L178 170A4.5 4.5 0 0 1 173.7 178L151.7 166A4.5 4.5 0 0 1 156 158Z"/>
+<g id="flat"><rect width="240" height="240" fill="#D3F36B"/><circle cx="24" cy="146" r="24" fill="#FF9A6B" opacity=".75"/><circle cx="216" cy="146" r="24" fill="#FF9A6B" opacity=".75"/><circle cx="97" cy="146" r="28" fill="#F4FCD9"/><circle cx="143" cy="146" r="28" fill="#F4FCD9"/><ellipse cx="62" cy="98" rx="19" ry="23" fill="#0A2A21"/><ellipse cx="178" cy="98" rx="19" ry="23" fill="#0A2A21"/><path fill="#0A2A21" d="M91 122C91 111 100 107 109 107C115 107 117 111 120 111C123 111 125 107 131 107C140 107 149 111 149 122C149 135 129 146 120 146C111 146 91 135 91 122Z"/></g>
+</defs></svg>
+<script src="seal.js"></script>
+<script>{
+const $=q=>document.querySelector(q),flat='<svg viewBox="0 0 240 240" role="img" aria-label="Плаский знак Seal"><use href="#flat"/></svg>';
+document.querySelectorAll('[data-flat]').forEach(e=>e.innerHTML=flat);
+document.querySelectorAll('.sizes').forEach(e=>{e.innerHTML=[64,48,32,16].map(s=>`<span style="width:${s}px;height:${s}px;${e.dataset.b?'background:#0A2A21':''}">${e.dataset.f?flat:`<img src="${e.dataset.i}" alt="">`}</span>`).join('')});
+const M=[['idle','Відпочиває'],['listen','Слухає'],['write','Пише нотатки'],['sealed','Запечатав'],['secret','Мовчить'],['sleep','Спить']];
+const C=[['lime','Лайм','#D3F36B'],['snow','Сніг','#F5F3E8'],['forest','Ліс','#237A59'],['coral','Корал','#FF8F72']];
+const T={sneeze:'Апчхи!',giggle:'Лоскотно!',nod:'Ще, будь ласка',shy:'Ой, ну що ти',wave:'Привіт!',startle:'Я не спав!',spin:'Досить, у мене голова крутиться'};
+let s,to;const say=t=>{$('#say').textContent=t;clearTimeout(to);to=setTimeout(()=>$('#say').textContent='',2200)};
+const mark=(id,v)=>document.querySelectorAll(id+' button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));
+$('#modes').innerHTML=M.map(([v,l])=>`<button class="pill" data-v="${v}">${l}</button>`).join('');
+$('#coats').innerHTML=C.map(([v,l,c])=>`<button class="coat" data-v="${v}" aria-label="Колір хутра: ${l}" title="${l}" style="background:${c}"></button>`).join('')+'<button class="pill" id="bg">Світлий фон</button>';
+const small=innerWidth<700;
+try{
+ s=new Seal($('#sea'),{shells:small?22:34,dpr:small?1.5:2,zoom:small?.8:.97});
+ s.onreact=n=>say(T[n]||'');s.onmode=m=>mark('#modes',m);
+ $('#modes').onclick=e=>{const v=e.target.dataset.v;if(v)s.set(v)};
+ $('#coats').onclick=e=>{const v=e.target.dataset.v;if(v){s.setCoat(v);mark('#coats',v)}};
+ let zi=0;$('#sea').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();s.poke(['nose','belly','flipper','cheek','head'][zi++%5])}});
+ $('#bg').onclick=e=>{const l=$('#stage').classList.toggle('light');e.target.textContent=l?'Темний фон':'Світлий фон'};
+ const o={shells:18,detail:.6,dpr:2};
+ new Seal($('#m1'),{...o,mode:'sleep',zoom:.98});
+ new Seal($('#m2'),{...o,mode:'listen',zoom:1.25,cy:.42,shadow:false});
+ const m3=new Seal($('#m3'),{...o,mode:'sealed'});
+ window.seals=[s];
+}catch(e){document.querySelectorAll('canvas').forEach(c=>{const i=new Image();i.src='poster.webp';i.alt='Тюлень Seal';i.style.cssText='display:block;margin:auto;max-width:100%;height:'+c.clientHeight+'px;object-fit:contain';c.replaceWith(i)});say('Тут немає WebGL, тому тюлень не рухається')}
+mark('#modes','idle');mark('#coats','lime');
+}</script></body></html>
