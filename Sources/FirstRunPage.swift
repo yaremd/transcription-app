@@ -65,7 +65,7 @@ struct FirstRunPage: View {
         // It is what the first meeting will be waiting for, so it starts
         // while you read this.
         .task {
-            guard !DemoMode.isActive, !LocalScribeApp.isRunningTests, !settings.usingCloudNotes else { return }
+            guard !DemoMode.isStaged, !LocalScribeApp.isRunningTests, !settings.usingCloudNotes else { return }
             await EmbeddedModelStatus.shared.attach()
             EmbeddedModelStatus.shared.startIfNeeded()
         }
@@ -172,7 +172,7 @@ final class SoundAccess: ObservableObject {
 
     /// Reads the answer again, also after a visit to System Settings.
     func look() {
-        guard !DemoMode.isActive else { return }
+        guard !DemoMode.isStaged else { return }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: microphone = .allowed
         case .notDetermined: microphone = .notAsked
@@ -181,7 +181,7 @@ final class SoundAccess: ObservableObject {
     }
 
     func askForMicrophone() {
-        guard !DemoMode.isActive else { return microphone = .allowed }
+        guard !DemoMode.isStaged else { return microphone = .allowed }
         Task {
             _ = await AVCaptureDevice.requestAccess(for: .audio)
             look()
@@ -197,7 +197,7 @@ final class SoundAccess: ObservableObject {
     /// kept: no one takes the sound.
     func askForCall() {
         askedForCall = true
-        guard !DemoMode.isActive else { return }
+        guard !DemoMode.isStaged else { return }
         UserDefaults.standard.set(true, forKey: Self.askedKey)
         let call = SystemAudioCapturer()
         self.call = call

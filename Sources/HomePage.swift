@@ -95,7 +95,7 @@ private struct FindField: View {
             Button("Close search", systemImage: "xmark.circle.fill", action: close)
                 .buttonStyle(.plain)
                 .labelStyle(.iconOnly)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .keyboardShortcut(.cancelAction)
         }
         .padding(.horizontal, 9)
@@ -306,7 +306,7 @@ private struct CalendarOffer: View {
             return
         }
         // A demo run stands on made-up meetings, and asks macOS for nothing.
-        guard !DemoMode.isActive else { return }
+        guard !DemoMode.isStaged else { return }
         Task { @MainActor in
             if await CalendarContext.requestAccess() {
                 settings.calendarContextEnabled = true

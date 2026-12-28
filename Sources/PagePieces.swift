@@ -418,7 +418,7 @@ extension View {
 extension NSPasteboard {
     /// The clipboard. A demo run and the tests have one of their own: the
     /// Mac's belongs to whoever is using it.
-    static let seal = DemoMode.isActive || LocalScribeApp.isRunningTests ? NSPasteboard(name: .init("SealDemo")) : .general
+    static let seal = DemoMode.isStaged || LocalScribeApp.isRunningTests ? NSPasteboard(name: .init("SealDemo")) : .general
 }
 
 func copyToPasteboard(_ text: String) {

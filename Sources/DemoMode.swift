@@ -18,11 +18,36 @@ import Foundation
 ///
 /// Release builds compile this to a constant `nil`; there is no way to reach
 /// it from a shipped app.
+///
+/// The one other build with a container is a copy for somebody to try, made
+/// with `SEAL_TRIAL` and a bundle id of its own (scripts/trial.sh). Its library
+/// is a folder of its own too, so nothing done in it can reach the real one,
+/// and everything else in it is real: the microphone, the calendar, the
+/// clipboard, the model that writes the notes.
 enum DemoMode {
+
+    #if SEAL_TRIAL
+    static let isTrial = true
+    #else
+    static let isTrial = false
+    #endif
+
+    /// Nobody is at the keys: a run for pictures and checks. Whatever would
+    /// ask macOS for something, listen, load a model or reach the clipboard
+    /// is played instead.
+    static var isStaged: Bool { isActive && !isTrial }
 
     /// The isolated container, or nil for a normal run.
     static let container: URL? = {
-        #if DEBUG
+        #if SEAL_TRIAL
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let url = base.appendingPathComponent("Seal to try", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        // For the same reason as below: the key is new every time.
+        try? FileManager.default.removeItem(at: url.appendingPathComponent("entitlement.json"))
+        return url
+        #elseif DEBUG
         let env = ProcessInfo.processInfo.environment
         guard let raw = env["SEAL_DEMO_CONTAINER"]?.trimmingCharacters(in: .whitespaces),
               !raw.isEmpty
@@ -44,6 +69,13 @@ enum DemoMode {
 
     static var isActive: Bool { container != nil }
 
+    /// The run's own copy of the models, when it was given one. It then
+    /// leaves the real folder of them alone as well.
+    static var models: URL? {
+        guard let copy = container?.appendingPathComponent("models", isDirectory: true),
+              FileManager.default.fileExists(atPath: copy.path) else { return nil }
+        return copy
+    }
 
     /// A child of the container, created on demand.
     static func directory(_ name: String) -> URL? {

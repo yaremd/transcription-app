@@ -51,7 +51,7 @@ final class MeetingJobs: ObservableObject {
 
     /// A demo run shows made-up meetings and loads no model, unless it was
     /// started to try one.
-    private let staged = DemoMode.isActive && ProcessInfo.processInfo.environment["SEAL_DEMO_MODEL"] != "1"
+    private let staged = DemoMode.isStaged && ProcessInfo.processInfo.environment["SEAL_DEMO_MODEL"] != "1"
 
     // MARK: - Opening a meeting
 

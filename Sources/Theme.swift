@@ -14,11 +14,11 @@ enum Theme {
 
     /// App and detail-pane background.
     static let background = dynamic(light: 0xFCFDFB, dark: 0x0C0F0E)
-    /// Sidebar, one small step apart from the content pane.
+    /// One small step apart from the page: the list in the template editor.
     static let sidebar = dynamic(light: 0xF6F8F4, dark: 0x0F1211)
     /// Raised surfaces: sheets, tiles, buttons at rest.
     static let surface = dynamic(light: 0xFFFFFF, dark: 0x161A18)
-    /// Sunken wells: the transcript area, editors, result blocks.
+    /// Sunken wells: boxes to type in.
     static let inset = dynamic(light: 0xF7F9F6, dark: 0x0F1312)
 
     // MARK: - Lines
@@ -27,8 +27,6 @@ enum Theme {
     static let border = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.10)
     /// Quieter line for horizontal dividers.
     static let divider = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.07)
-    /// Empty track behind level meters.
-    static let track = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.07, darkAlpha: 0.09)
     /// Wash behind a hovered control.
     static let hover = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.045, darkAlpha: 0.06)
 
@@ -94,10 +92,8 @@ enum Theme {
     static let red = dynamic(light: 0xDC3E42, dark: 0xEB5757)
     static let amber = dynamic(light: 0xBF7A18, dark: 0xE2A336)
 
-    /// Chip label text — a fixed neutral, deliberately NOT a semantic label
-    /// color: inside a selected, accent-filled sidebar row macOS flips semantic
-    /// labels to white, which then vanishes against the chip's own light
-    /// surface. A fixed gray stays legible on the chip in every row state.
+    /// The words on a chip: a fixed neutral, because macOS turns its own
+    /// label colors white inside a selected row.
     static let chipText = dynamic(light: 0x565A63, dark: 0x9DA1AA)
 
     /// The categorical set: one colour per *category*, where the categories
@@ -148,8 +144,6 @@ enum Theme {
 
     // MARK: - Type scale
 
-    /// 20pt document titles (a saved meeting's title).
-    static let pageTitle = Font.system(size: 20, weight: .semibold)
     /// 15pt pane titles.
     static let title = Font.system(size: 15, weight: .semibold)
     /// 13pt standard UI text.
@@ -176,8 +170,6 @@ enum Theme {
     static let docBodyMedium = Font.system(size: 15, weight: .medium)
     /// "## Summary"-level headings inside the notes.
     static let docHeading = Font.system(size: 15, weight: .semibold)
-    /// Checklist rows and other document furniture a step below the prose.
-    static let docSmall = Font.system(size: 14)
     /// The widest a line of notes is allowed to run.
     static let docMeasure: CGFloat = 640
     /// Extra leading between lines of document text.
@@ -265,15 +257,9 @@ struct ThemeDivider: View {
 // MARK: - Panels
 
 extension View {
-    /// A sunken, hairline-bordered well (transcript area, editors, results).
+    /// A sunken, hairline-bordered well to type in.
     func insetPanel(radius: CGFloat = 8) -> some View {
         background(Theme.inset, in: RoundedRectangle(cornerRadius: radius))
-            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.border, lineWidth: 1))
-    }
-
-    /// A raised, hairline-bordered surface (tiles, sheets' inner panels).
-    func surfacePanel(radius: CGFloat = 8) -> some View {
-        background(Theme.surface, in: RoundedRectangle(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.border, lineWidth: 1))
     }
 }

@@ -1,8 +1,8 @@
 # A simpler Seal
 
-A first direction, December 2026. Nothing in the app itself has changed yet:
-this folder holds a clickable version of the new screens, built with the app's
-own colours and type, so the direction can be judged before the rebuild.
+December 2026. This folder holds the clickable version the direction was judged
+on, built with the app's own colours and type. The app has been rebuilt after
+it since, on the same branch: `DESIGN.md` describes the result.
 
 ## The idea
 
@@ -38,14 +38,8 @@ sits in Share or in the "…" menu.
 | Copy, PDF, Word, Markdown | Share |
 | Rewrite, follow-up, speakers, delete | The "…" menu on a finished meeting |
 | Welcome sheet | One page with two Allow buttons |
-| Menu bar item, edge seal, Settings | Unchanged for now |
-
-## What would be new work
-
-- Upcoming meetings in the list. `CalendarContext` reads the calendar only when
-  a recording starts, and only if it was allowed.
-- A meeting's page before it starts, for what you want to bring up.
-- Permissions asked for on the first page, in place of the welcome sheet.
+| Menu bar item, edge seal | The same, in plainer words |
+| Settings, templates, problem report | The same content, in the new look |
 
 ## The other idea
 

@@ -84,7 +84,7 @@ final class UpcomingMeetings: ObservableObject {
         #if DEBUG
         if let staged = Self.staged() { return staged }
         #endif
-        guard enabled, !DemoMode.isActive, CalendarContext.hasAccess else { return [] }
+        guard enabled, !DemoMode.isStaged, CalendarContext.hasAccess else { return [] }
         let store = eventStore ?? EKEventStore()
         eventStore = store
         let day = Calendar.current.startOfDay(for: now)

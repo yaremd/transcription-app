@@ -13,7 +13,7 @@ enum LibraryWindow {
     @MainActor
     static func show(recording: Bool = false) {
         // A demo run stays behind whatever the person at the Mac is doing.
-        if !DemoMode.isActive { NSApp.activate(ignoringOtherApps: true) }
+        if !DemoMode.isStaged { NSApp.activate(ignoringOtherApps: true) }
         guard let window = current, window.isVisible || window.isMiniaturized else { return open() }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)

@@ -98,12 +98,13 @@ struct LocalScribeApp: App {
                     #if DEBUG
                     DemoDriver.prompt = { detector.stage($0) }
                     #endif
-                    // A demo run must never listen for calls: with auto-start
-                    // on, a screenshot instance once recorded 20 s of whatever
-                    // the Mac was playing into its scratch container.
-                    guard !Self.isRunningTests, !DemoMode.isActive else { return }
+                    guard !Self.isRunningTests, !DemoMode.isStaged else { return }
                     pill.ensureActive()
-                    detector.activate()
+                    // An isolated run must never listen for calls: with
+                    // auto-start on, a screenshot instance once recorded 20 s
+                    // of whatever the Mac was playing. A copy to try leaves
+                    // them to the Seal that is installed.
+                    if !DemoMode.isActive { detector.activate() }
                 }
         }
         // One column with air on both sides, about the size of a page.

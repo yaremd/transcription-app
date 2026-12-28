@@ -81,7 +81,7 @@ struct RootView: View {
         if !settings.hasOnboarded {
             FirstRunPage(monitor: monitor) { recording in
                 settings.hasOnboarded = true
-                if !settings.usingCloudNotes, !DemoMode.isActive { EmbeddedModelStatus.shared.startIfNeeded() }
+                if !settings.usingCloudNotes, !DemoMode.isStaged { EmbeddedModelStatus.shared.startIfNeeded() }
                 if recording { record(nil) }
             }
         } else {
