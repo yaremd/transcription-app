@@ -84,6 +84,18 @@ final class SessionAudioRecorder: @unchecked Sendable {
         }
     }
 
+    /// Holds the place of sound that never arrived (see `CaptureTimeline`), so
+    /// that what follows sits in the file where it was said. Written a second
+    /// at a time: a gap that runs into a quiet stretch of the call can be long.
+    func appendSilence(seconds: TimeInterval) {
+        let second = [Float](repeating: 0, count: Int(format.sampleRate))
+        var left = Int(seconds * format.sampleRate)
+        while left > 0 {
+            append(left >= second.count ? second : Array(second.prefix(left)))
+            left -= second.count
+        }
+    }
+
     /// Ends the recording, after every write still queued. With `keep` the
     /// audio becomes the session's `.m4a`; without, it is removed (a discarded
     /// session). Returns whether a finished audio file is now in place.
