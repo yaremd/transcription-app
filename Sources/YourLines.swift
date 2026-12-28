@@ -55,6 +55,9 @@ struct YourLines: View {
     let cursor: LineCursor
     /// Lines that are shown somewhere else on the page are left out.
     var shows: (NoteBlock) -> Bool = { _ in true }
+    /// Takes the words of a line that was just given a circle, on a page that
+    /// has its steps somewhere else.
+    var becameStep: (String) -> Void = { _ in }
     /// Shows a moment of the conversation. Before a meeting there is none.
     var jump: ((Date) -> Void)? = nil
     var draft: Draft? = nil
@@ -108,6 +111,11 @@ struct YourLines: View {
     private func type(_ words: String, in id: UUID) -> String {
         guard let index = index(id) else { return words }
         let (text, shown) = NoteMark.typed(words, on: blocks[index].text)
+        if !shows(NoteBlock(text: text, at: blocks[index].at)) {
+            remove(id)
+            becameStep(shown)
+            return shown
+        }
         blocks[index].text = text
         return shown
     }
@@ -382,14 +390,14 @@ extension NoteMark {
     }
 
     /// Takes in what was typed on a line that reads `text`: "- " or "[] " in
-    /// front of plain words becomes the line's mark. Gives back the line as
-    /// it is kept, and the words that are left to show.
+    /// front of the words becomes the line's mark, in place of a dot or a
+    /// circle that was there already. Gives back the line as it is kept, and
+    /// the words that are left to show.
     static func typed(_ words: String, on text: String) -> (text: String, shown: String) {
-        let mark = parse(text)
-        guard case .plain = mark else { return (mark.marking(words), words) }
-        let now = parse(words)
-        if case .plain = now { return (words, words) }
-        return (now.marking(now.words), now.words)
+        let mark = parse(text), typed = parse(words)
+        if case .plain = typed { return (mark.marking(words), words) }
+        if mark.isStar { return (mark.marking(words), words) }
+        return (typed.marking(typed.words), typed.words)
     }
 
     /// Other apps write their dots in other ways.

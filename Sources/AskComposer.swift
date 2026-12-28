@@ -346,7 +346,7 @@ final class ComposerTextView: NSTextView {
     // A file on the pasteboard attaches; a picture with no text beside it
     // attaches; anything else lands as plain text.
     override func paste(_ sender: Any?) {
-        let pasteboard = NSPasteboard.general
+        let pasteboard = NSPasteboard.seal
         if let urls = Self.fileURLs(on: pasteboard) {
             onFiles(urls)
             return

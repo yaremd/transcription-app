@@ -153,8 +153,7 @@ struct ReportProblemView: View {
     // MARK: - Actions
 
     private func copy() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(report, forType: .string)
+        copyToPasteboard(report)
         copied = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copied = false }
     }

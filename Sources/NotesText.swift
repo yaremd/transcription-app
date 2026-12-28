@@ -547,7 +547,13 @@ final class NotesTextView: NSTextView {
 
     // MARK: The pasteboard
 
-    override func paste(_ sender: Any?) { pasteAsPlainText(sender) }
+    override func paste(_ sender: Any?) {
+        guard let text = NSPasteboard.seal.string(forType: .string) else { return }
+        insertText(text, replacementRange: selectedRange())
+    }
+
+    override func pasteAsPlainText(_ sender: Any?) { paste(sender) }
+    override func pasteAsRichText(_ sender: Any?) { paste(sender) }
 
     /// More than one line is copied with its dots and numbers.
     override func copy(_ sender: Any?) {

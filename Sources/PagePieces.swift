@@ -392,9 +392,15 @@ extension View {
 
 // MARK: - Shared odds and ends
 
+extension NSPasteboard {
+    /// The clipboard. A demo run has one of its own: the Mac's belongs to
+    /// whoever is using it.
+    static let seal = DemoMode.isActive ? NSPasteboard(name: .init("SealDemo")) : .general
+}
+
 func copyToPasteboard(_ text: String) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
+    NSPasteboard.seal.clearContents()
+    NSPasteboard.seal.setString(text, forType: .string)
 }
 
 /// The cursor in the app's own small fields, in the accent, as it is in the

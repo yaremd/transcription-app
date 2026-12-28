@@ -56,7 +56,7 @@ struct MeetingPage: View {
                     switch tab {
                     case .notes:
                         NotesHalf(meeting: meeting, jobs: jobs, yours: $yours, cursor: cursor,
-                                  addingStep: addingStep, show: show)
+                                  addingStep: $addingStep, show: show)
                     case .transcript:
                         TranscriptHalf(meeting: meeting, jobs: jobs, yours: $yours, naming: $naming,
                                        highlighted: highlighted, addNote: addNote)
@@ -403,21 +403,29 @@ private struct NotesHalf: View {
     @ObservedObject var jobs: MeetingJobs
     @Binding var yours: [NoteBlock]
     let cursor: LineCursor
-    let addingStep: Bool
+    @Binding var addingStep: Bool
     let show: (Date) -> Void
 
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var entitlements: EntitlementService
+    /// The step being typed under the others.
+    @State private var newStep = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 26) {
             if yours.contains(where: Self.isShown) {
-                YourLines(blocks: $yours, cursor: cursor, shows: Self.isShown, jump: meeting.lines.isEmpty ? nil : show)
+                YourLines(blocks: $yours, cursor: cursor, shows: Self.isShown,
+                          becameStep: { words in
+                              newStep = words
+                              addingStep = true
+                              cursor.go(to: AddStep.id)
+                          },
+                          jump: meeting.lines.isEmpty ? nil : show)
             }
             WriteUp(meeting: meeting, jobs: jobs)
             if entitlements.allows(.actionTracking), addingStep || jobs.isRunning(.steps, for: meeting.id)
                 || !HomeList.steps(of: meeting, userName: settings.userName).isEmpty {
-                NextSteps(meeting: meeting, jobs: jobs, cursor: cursor)
+                NextSteps(meeting: meeting, jobs: jobs, cursor: cursor, new: $newStep)
             }
         }
     }
@@ -481,10 +489,10 @@ private struct NextSteps: View {
     let meeting: Meeting
     @ObservedObject var jobs: MeetingJobs
     let cursor: LineCursor
+    @Binding var new: String
 
     @EnvironmentObject private var store: MeetingStore
     @EnvironmentObject private var settings: AppSettings
-    @EnvironmentObject private var entitlements: EntitlementService
     /// Ticked on this visit: struck through, but still in their place.
     @State private var ticked: Set<UUID> = []
     @State private var showsDone = false
@@ -508,7 +516,7 @@ private struct NextSteps: View {
             if jobs.isRunning(.steps, for: meeting.id) {
                 ProgressLine(text: "Looking for next steps").padding(.vertical, LineText.air)
             } else {
-                AddStep(cursor: cursor, hovering: hovering, move: { move(from: AddStep.id, by: $0, to: $1, in: lines) }) { text in
+                AddStep(words: $new, cursor: cursor, hovering: hovering, move: { move(from: AddStep.id, by: $0, to: $1, in: lines) }) { text in
                     store.update(meeting.id) { $0.actionItems = ($0.actionItems ?? []) + [ActionItem(text: text)] }
                 }
             }
@@ -620,11 +628,11 @@ private struct StepLine: View {
 private struct AddStep: View {
     static let id = UUID()
 
+    @Binding var words: String
     let cursor: LineCursor
     let hovering: Bool
     let move: (Int, LineCursor.Place) -> Bool
     let add: (String) -> Void
-    @State private var words = ""
     @State private var typing = false
 
     var body: some View {

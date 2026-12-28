@@ -84,7 +84,11 @@ enum DemoDriver {
             await pause(0.35)
         case "hover":
             guard numbers.count >= 2 else { return }
-            mouse(.mouseMoved, numbers[0], numbers[1])
+            hover(numbers[0], numbers[1])
+            await pause(0.3)
+        case "paste":
+            copyToPasteboard(rest.replacingOccurrences(of: "\\n", with: "\n"))
+            window?.firstResponder?.tryToPerform(#selector(NSText.paste(_:)), with: nil)
             await pause(0.3)
         case "scroll":
             guard let window, let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
@@ -135,6 +139,35 @@ enum DemoDriver {
         NSApp.postEvent(event, atStart: false)
     }
 
+    /// The pointer over a place. AppKit works out where it is from the real
+    /// one, so the views that follow it are told themselves.
+    private static func hover(_ x: Double, _ y: Double) {
+        guard let window, let root = window.contentView?.superview else { return }
+        let place = NSPoint(x: x, y: window.frame.height - y)
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let moved = NSEvent.mouseEvent(
+            with: .mouseMoved, location: place, modifierFlags: [], timestamp: now,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0),
+              let entered = NSEvent.enterExitEvent(
+                with: .mouseEntered, location: place, modifierFlags: [], timestamp: now, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) else { return }
+        var view = root.hitTest(place)
+        while let under = view {
+            for area in under.trackingAreas where area.options.contains(.mouseMoved) {
+                (area.owner as? NSResponder)?.mouseEntered(with: entered)
+                (area.owner as? NSResponder)?.mouseMoved(with: moved)
+            }
+            view = under.superview
+        }
+    }
+
+    /// What the Edit menu would do. It asks the window in front, and this one
+    /// isn't.
+    private static let commands: [String: Selector] = [
+        "a": #selector(NSText.selectAll(_:)), "c": #selector(NSText.copy(_:)), "x": #selector(NSText.cut(_:)),
+        "v": #selector(NSText.paste(_:)),
+    ]
+
     private static let codes: [String: (UInt16, String)] = [
         "return": (36, "\r"), "tab": (48, "\t"), "delete": (51, "\u{7F}"), "escape": (53, "\u{1B}"),
         "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"),
@@ -151,6 +184,15 @@ enum DemoDriver {
         if parts.contains("shift") { flags.insert(.shift) }
         if parts.contains("alt") { flags.insert(.option) }
         if parts.contains("ctrl") { flags.insert(.control) }
+        if flags == .command, let command = commands[last] {
+            window?.firstResponder?.tryToPerform(command, with: nil)
+            return
+        }
+        if flags.contains(.command), last == "z" {
+            let undo = window?.firstResponder?.undoManager
+            flags.contains(.shift) ? undo?.redo() : undo?.undo()
+            return
+        }
         if let (code, text) = codes[last] { key(last == "tab" && flags.contains(.shift) ? "\u{19}" : text, code: code, flags: flags) } else { key(last, flags: flags) }
     }
 
@@ -196,6 +238,12 @@ enum DemoDriver {
         case "editor":
             guard let editor = window?.firstResponder as? NSTextView else { return "editor: none" }
             return "editor: \"\(editor.string)\" cursor=\(editor.selectedRange().location)+\(editor.selectedRange().length)"
+        case "tracking":
+            func dump(_ view: NSView, _ depth: Int) -> String {
+                view.trackingAreas.map { "\(depth) \(type(of: view)) \($0.rect) \(String($0.options.rawValue, radix: 2)) \($0.owner.map { String(describing: type(of: $0)) } ?? "-")\n" }.joined()
+                    + view.subviews.map { dump($0, depth + 1) }.joined()
+            }
+            return (window?.contentView?.superview).map { dump($0, 0) } ?? ""
         case "scroll": return "scroll: \(scrollView(in: window?.contentView)?.contentView.bounds ?? .zero)"
         case "views":
             func dump(_ view: NSView, _ depth: Int) -> String {

@@ -26,7 +26,7 @@ enum MeetingExporter {
     /// only takes text.
     static func copyNotes(_ m: Meeting) {
         let text = "# \(m.displayTitle)\n\n\(m.notesToShare)"
-        let board = NSPasteboard.general
+        let board = NSPasteboard.seal
         board.clearContents()
         board.setString(NotesHTML.page(text), forType: .html)
         board.setString(text, forType: .string)

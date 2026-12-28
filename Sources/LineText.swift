@@ -333,6 +333,19 @@ final class LineTextView: NSTextView {
         return row(at: selectionAffinity == .upstream ? offset - 1 : offset)
     }
 
+    /// A click in the air over the words or under them is a click on them.
+    /// By itself it would put the cursor at the start or at the end.
+    override func mouseDown(with event: NSEvent) {
+        let at = convert(event.locationInWindow, from: nil)
+        let top = textContainerOrigin.y + 1, bottom = bounds.height - LineText.air - 1
+        guard at.y < top || at.y > bottom else { return super.mouseDown(with: event) }
+        let on = convert(NSPoint(x: at.x, y: min(max(at.y, top), bottom)), to: nil)
+        super.mouseDown(with: NSEvent.mouseEvent(
+            with: event.type, location: on, modifierFlags: event.modifierFlags, timestamp: event.timestamp,
+            windowNumber: event.windowNumber, context: nil, eventNumber: event.eventNumber,
+            clickCount: event.clickCount, pressure: event.pressure) ?? event)
+    }
+
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
         // Later: this can come in the middle of SwiftUI putting the page up.
@@ -353,9 +366,10 @@ final class LineTextView: NSTextView {
     override func didChangeText() {
         super.didChangeText()
         guard !hasMarkedText() else { return needsDisplay = true }
-        // Dictation and dropped text can bring line ends in with them.
+        // Dictation and dropped text can bring line ends in with them. And a
+        // line doesn't begin with a space, such as the one after a "[]".
         let typed = string.components(separatedBy: .newlines).joined(separator: " ")
-        let shown = keys.typed(typed)
+        let shown = keys.typed(String(typed.drop { $0 == " " }))
         if shown == string {
             restyle()
             invalidateIntrinsicContentSize()
@@ -418,7 +432,7 @@ final class LineTextView: NSTextView {
     // MARK: The pasteboard and the menu
 
     override func paste(_ sender: Any?) {
-        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        guard let text = NSPasteboard.seal.string(forType: .string) else { return }
         let lines = text.components(separatedBy: .newlines).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         if lines.count > 1, let paste = keys.paste {
             let (before, after) = sides
@@ -427,6 +441,18 @@ final class LineTextView: NSTextView {
         } else {
             insertText(lines.joined(separator: " "), replacementRange: selectedRange())
         }
+    }
+
+    /// The words only: in another app the ink they have here means nothing.
+    override func copy(_ sender: Any?) {
+        let selected = selectedRange()
+        if selected.length > 0 { copyToPasteboard((string as NSString).substring(with: selected)) }
+    }
+
+    override func cut(_ sender: Any?) {
+        guard selectedRange().length > 0 else { return }
+        copy(sender)
+        insertText("", replacementRange: selectedRange())
     }
 
     override func pasteAsPlainText(_ sender: Any?) { paste(sender) }
