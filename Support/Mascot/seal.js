@@ -1,4 +1,4 @@
-/* Живий маскот Seal. Один файл, без бібліотек: WebGL2, хутро шарами.
+/* The live Seal mascot. One file, no libraries: WebGL2, fur drawn in shells.
    const s = new Seal(canvas, {coat:'lime'}); s.set('listen'); s.poke('nose'); */
 class Seal {
   static COATS = {
@@ -107,14 +107,14 @@ void main(){
   vec3 N=normalize(vN),V=normalize(uEye-vW),L=normalize(vec3(-.45,.85,.65));
   if(!gl_FrontFacing)N=-N;
   float df=dot(N,L)*.5+.5; vec3 c=uCol;
-  if(uKind>.5&&uKind<1.5&&vP.z>.9){ // нотатник
+  if(uKind>.5&&uKind<1.5&&vP.z>.9){ // the notepad
     float y=vP.y; float row=floor((.62-y)/.3); float ry=.62-(row+.5)*.3;
     float w=row<.5?.35:(mod(row,2.)<.5?.6:.45); float pr=clamp(uProg*4.-row,0.,1.);
     float l=step(0.,row)*step(row,3.5)*step(abs(y-ry),row<.5?.075:.05)*step(-.68,vP.x)*step(vP.x,-.68+pr*w*2.1);
     c=mix(c,row<.5?vec3(.08,.32,.23):vec3(.62,.70,.64),l);
     c=mix(c,vec3(.79,.31,.235),step(.80,y));
   }
-  if(uKind>1.5&&uKind<2.5&&vP.z>0.){ // сургуч: обличчя втиснуте
+  if(uKind>1.5&&uKind<2.5&&vP.z>0.){ // the wax, with the face pressed in
     float r=length(vP.xy); float e=min(length(vP.xy-vec2(-.27,.12))-.075,length(vP.xy-vec2(.27,.12))-.075);
     e=min(e,length((vP.xy-vec2(0.,-.06))*vec2(1.,1.5))-.11);
     vec2 w=vec2(abs(vP.x),vP.y); e=min(e,min(seg(w,vec2(.2,-.1),vec2(.46,-.14)),seg(w,vec2(.18,-.19),vec2(.38,-.29)))-.022);
@@ -134,7 +134,7 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
       const u={};for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const n=gl.getActiveUniform(p,i).name;u[n]=gl.getUniformLocation(p,n)}return{p,u}};
     this.fur=prog(furV,furF); this.sm=prog(smV,smF); this.sh=prog(shV,shF);
   }
-  /* сфера, якій надали форми; нормалі рахуємо з готової поверхні */
+  /* a sphere pushed into a shape; normals come from the finished surface */
   _mesh(nu,nv,shape,color){
     const gl=this.gl,P=[],D=[],C=[],I=[];
     for(let j=0;j<=nv;j++)for(let i=0;i<=nu;i++){const th=j/nv*Math.PI,ph=i/nu*2*Math.PI;const d=[Math.sin(th)*Math.sin(ph),Math.cos(th),Math.sin(th)*Math.cos(ph)];const p=shape(d);P.push(...p);D.push(...d);C.push(...(color?color(p,d):[0,0,0,1]))}
@@ -147,14 +147,14 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
     return this._vao(P,N,D,C,I)}
   _vao(P,N,D,C,I){const gl=this.gl,v=gl.createVertexArray();gl.bindVertexArray(v);[[P,3],[N,3],[D,3],[C,4]].forEach(([a,n],i)=>{if(!a)return;const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(a),gl.STATIC_DRAW);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,gl.FLOAT,false,0,0)});
     const b=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,b);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(I),gl.STATIC_DRAW);gl.bindVertexArray(null);return{v,n:I.length}}
-  _tube(pts,r){ // r може звужуватись
+  _tube(pts,r){ // r may taper
     const P=[],N=[],D=[],I=[],m=8;const sub=(a,b)=>a.map((x,i)=>x-b[i]),nz=a=>{const l=Math.hypot(...a)||1;return a.map(x=>x/l)},cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
     pts.forEach((p,i)=>{const t=nz(sub(pts[Math.min(i+1,pts.length-1)],pts[Math.max(i-1,0)]));const x=nz(cr(t,[0,0,1])),y=cr(t,x);const R=r(i/(pts.length-1));for(let k=0;k<=m;k++){const a=k/m*6.2832,n=x.map((q,j)=>q*Math.cos(a)+y[j]*Math.sin(a));P.push(...p.map((q,j)=>q+n[j]*R));N.push(...n);D.push(0,0,0)}});
     for(let i=0;i<pts.length-1;i++)for(let k=0;k<m;k++){const a=i*(m+1)+k,b=a+m+1;I.push(a,b,a+1,b,b+1,a+1)}return this._vao(P,N,D,null,I)}
 
   _parts(){
     const ss=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)},mix=(a,b,t)=>a+(b-a)*t;
-    // тіло: крапля з м'якою шиєю, сідає на пласку основу
+    // body: a drop with a soft neck, sitting on a flat base
     this.body=d=>{const t=(d[1]+1)/2;const w=mix(1.04,.91,ss(.25,.9,t));let y=d[1]*1.20+.14;if(y<-.70)y=-.70-(1-Math.exp(-(-.70-y)*2.6))*.26;return[d[0]*w,y,d[2]*w*.93]};
     const g=(p,x,y,r)=>p[2]>0?Math.exp(-((p[0]-x)**2+(p[1]-y)**2)/(r*r)):0;
     const spots=[[0,1.06,.066],[-.175,.925,.066],[.175,.925,.066]];
@@ -163,7 +163,7 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
     if(this.o.icon)this.body=d=>[d[0]*1.75,d[1]*1.75+.36,d[2]*.76-.01];
     const q=this.o.detail||1;this.mBody=this._mesh(Math.round(180*q),Math.round(130*q),this.body,col);
     this.mPuff=this._mesh(56,40,d=>d,()=>[0,1,0,1]);
-    // ласт: вісь -Y, від плеча до кінчика, пласкіший на кінці
+    // flipper: along -Y, shoulder to tip, flatter at the end
     this.mFlip=this._mesh(64,56,d=>{const t=(1-d[1])/2;return[d[0]*mix(.21,.25,ss(.2,.8,t)),-t*1.0+.08,d[2]*mix(.17,.095,t)]},(p,d)=>[0,0,0,1]);
     this.mTail=this._mesh(56,48,d=>{const t=(1-d[1])/2;const n=1-.16*Math.exp(-(d[0]*d[0])/.03)*ss(.85,1,t);return[d[0]*mix(.10,.27,ss(.1,.75,t)),-t*.74*n,d[2]*mix(.12,.07,t)]},()=>[0,.25,0,.9]);
     this.mBall=this._mesh(32,24,d=>d);
@@ -192,7 +192,7 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
   }
   _flipHit(p){return Math.abs(p[0])<1.3&&Math.abs(p[0])>.7&&p[1]<-.4&&p[1]>-1.05}
   _zone(h){const[x,y]=h.p;const yaw=(this.sp.tw?.x||0)*.6;if(Math.hypot(x-yaw,y-.42)<.25)return'nose';if(Math.abs(x)>.62&&y<-.35)return'flipper';if(y>.78)return'head';if(y>.2)return'cheek';return'belly'}
-  /* клік по тюленю */
+  /* a click on the seal */
   poke(zone='belly',p){
     const now=this.t;this.clicks=this.clicks.filter(t=>now-t<1.8);this.clicks.push(now);
     p=p||{nose:[0,.4,.9],head:[0,1.1,.3],belly:[0,-.3,.95],cheek:[.6,.4,.7],flipper:[.9,-.4,.3]}[zone];
@@ -210,7 +210,7 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
     const S=Math.sin,m=this.mode;this.t+=dt;this.modeT+=dt;const t=this.t,mt=this.modeT,q=this.still?0:1;
     let sq=1+S(t*(m==='sleep'?1.5:2.3))*(m==='sleep'?.022:.010)*q,lean=0,pitch=0,twist=0,eye=1,arc=0,puff=0,hop=0,yaw=0;
     let fl=[[-1.04,-.82,.80],[1.04,-.82,.80]],pad=0,wax=0,level=0,tail=S(t*1.7)*.10*q;
-    // погляд: за курсором, інакше сам роззирається
+    // it looks at the pointer, or about by itself
     if(this.ptr&&t-this.ptrT<4){this.look=[Math.max(-1,Math.min(1,this.ptr[0]/2.4)),Math.max(-1,Math.min(1,(this.ptr[1]-.4)/2))]}
     else{this.nextLook-=dt;if(this.nextLook<0){this.nextLook=1.6+Math.random()*3;this.lookIdle=Math.random()<.4?[0,0]:[(Math.random()-.5)*1.3,(Math.random()-.5)*.6]}this.look=this.lookIdle}
     twist=this.look[0]*.55;pitch=-this.look[1]*.17;lean=-this.look[0]*.05;
@@ -256,18 +256,18 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
     const A=Seal.at;
     uni(this.fur);gl.uniform3fv(this.fur.u.uDark,C.d);gl.uniform3fv(this.fur.u.uCheek,C.cheek);gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
     const L=.095;
-    // ласти: від плеча до цілі. Двічі: спершу під хутро тіла, потім поверх
+    // flippers: shoulder to target. Twice: under the body's fur, then over it
     const flips=()=>{uni(this.fur);gl.enable(gl.CULL_FACE);s.fl.forEach((T,i)=>{const k=i?1:-1;const front=Math.min(1,Math.max(0,(T[2]-.45)/.6));const lo=Math.min(1,Math.max(0,(-.62-T[1])/.2)),p=[k*(.76-.02*front-.12*lo),-.08+Math.max(0,T[1])*.12-.44*lo,(.34+.24*front)*(1-lo)+.50*lo];let y=T.map((v,j)=>p[j]-v);const len=Math.hypot(...y);y=y.map(v=>v/len);
         let z=[k*.35*(1-front)+k*.25*front,.15,1];const dz=z[0]*y[0]+z[1]*y[1]+z[2]*y[2];z=z.map((v,j)=>v-y[j]*dz);const l=Math.hypot(...z);z=z.map(v=>v/l);const x=[y[1]*z[2]-y[2]*z[1],y[2]*z[0]-y[0]*z[2],y[0]*z[1]-y[1]*z[0]];
         fur(this.mFlip,Seal.trs(p,x,y,z,[1-.14*lo,len/.92,1+.15*lo]),L*.85,64,C.a,C.b,26)})};
-    // хвіст позаду, збоку
+    // tail, behind and to the side
     const drawTail=()=>{for(const k of[-1,1])fur(this.mTail,A(.80,-.60,-.30,[.82,.86,.95],0,-.35,2.12+s.tail+k*.44),L*.85,52,C.a,C.b,22)};
     const cosY=Math.cos(s.yaw);if(!o.icon){if(cosY>=0)drawTail();gl.depthMask(false);flips();gl.depthMask(true)}
     fur(this.mBody,A(0,0,0),o.icon?.085:L,o.icon?300:150,C.a,C.b);
     if(cosY<0&&!o.icon)drawTail();
-    // щічки мордочки
+    // muzzle
     const fz=o.icon?.80:.875,I=o.icon?1:0,fy=Math.min(1.32,1/s.sq);gl.uniform3fv(this.fur.u.uDark,C.m.map((v,i)=>v*[.70,.64,.50][i]));for(const k of[-1,1])fur(this.mPuff,A(k*.150,.345,fz,[.178,.150*fy,.135]),.045,I?80:44,C.m,C.m,20);gl.uniform3fv(this.fur.u.uDark,C.d);
-    // гладке обличчя
+    // the smooth face
     uni(this.sm);gl.disable(gl.CULL_FACE);
     const open=s.arc===0?s.eye:0;
     for(const k of[-1,1]){const B=I?1.35:1,x=k*.385,y=.505,z=I?.745:.862;

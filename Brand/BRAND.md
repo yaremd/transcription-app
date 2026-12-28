@@ -4,9 +4,27 @@ App: **Seal** (internal codename LocalScribe). Promise: what's said here stays h
 Mascot character name: **TBD** — shortlist is Stamp (wax pun) or Harbor (harbor seal +
 safe-harbor). Decide before website copy.
 
-One creature, two fidelities: the **flat mark** (app icon, menu bar, favicon,
-stamp) and the **mascot illustration** (onboarding, About, empty states, website
-hero). Don't mix fidelities in one surface.
+## The plush seal (December 2026, in the app)
+
+A lime plush seal, no ears and no mouth: it hears everything and repeats nothing.
+Yarem's character, drawn from `plush/reference/`. It comes in three cuts:
+
+| Cut | Where | Source |
+| --- | --- | --- |
+| **Live** | the first page, the empty library, while the notes are being written | `Support/Mascot/seal.js`, shown by `Sources/LiveSeal.swift` |
+| **Pictures** | the app icon from 64 px up, the tab at the edge of the screen, the stand-ins for the live one | `node Brand/plush/make.js` |
+| **Flat** | the app icon at 32 and 16 px (`plush/mark-flat.svg`), the menu bar and the call prompt in one color (`plush/mark-mono.svg`, retyped in `Sources/SealMark.swift`) | the two SVGs |
+
+- It answers a click where it is touched: nose, a sneeze; belly, a giggle; head, a nod; cheek, shyness; flipper,
+  a wave. Five quick clicks, a spin. Asleep, it wakes with a start and dozes off again.
+- During a recording it is never the live one: the graphics chip is for the words. At the screen's edge its fur
+  ripples while somebody talks, from twelve small pictures.
+- It moves only in the window in front, and holds still under Reduce Motion.
+- Colors: fur `#C1E052`, belly `#DBED9E`, muzzle `#F7F1D1`, cheeks `#FFA873`, nose and eyes near black. The brand's
+  forest `#0A2A21` and lime `#D3F36B` stay as they were.
+
+**The website, the disk image and the link previews still carry the older art described below.** Everything from here
+to Website is the older system, kept because those places use it.
 
 ## The mark: a face that says nothing
 
@@ -68,26 +86,8 @@ files; change one and change the other.
 
 ## App icon
 
-`Support/Seal.icon` is an Icon Composer document and the real source.
-`project.yml` points `ASSETCATALOG_COMPILER_APPICON_NAME` at `Seal`. `actool`
-compiles the layered icon for macOS 26 and emits a `Seal.icns` fallback for 14
-and 15 in the same pass, so the deployment target does not move. Verified by a
-full build: `Seal.app` ships `CFBundleIconName = Seal` with both.
-
-The legacy `AppIcon.appiconset` and its generator are both **gone** — `actool`
-builds the `.icns` from `Seal.icon`, so carrying a second hand-made icon set
-only invited the two to drift. There is one icon source now and no second
-pipeline to keep in step. If the pre-26 route is ever genuinely needed, it is
-in git history at `e12152c`.
-
-Two knowns:
-
-- **16 px is a blob.** The layered format has no size-specific art, so the app
-  icon at 16 px (Finder list view) renders the full mark including whiskers. The
-  menu bar is unaffected — that is the flat glyph, where we control the cut.
-- **Glass and shadow are dialled down** in `icon.json` (`glass: false`, shadow
-  0.3) to respect the flat-shapes rule. If the icon ever looks out of place
-  beside other macOS 26 icons, those are the two switches.
+`Support/Assets.xcassets/AppIcon.appiconset`, made by `node Brand/plush/make.js`: the plush face
+(`plush/icon.png`) in macOS's rounded square, and the flat face at 32 px and below, where fur is a blur.
 
 ## Website
 
@@ -132,9 +132,10 @@ The marks now track `Theme.accent`. The old indigo (`#5E6AD2`, `#4A55B8`,
 
 1. The seal **keeps** secrets, never collects them. Never draw it listening at
    doors, peeking, with a microphone, or with ears of any kind.
-2. **Never on screen while recording.** Mascot moments: onboarding, empty states,
-   errors, About, release notes, website. Working UI stays quiet.
+2. **Quiet while recording.** Only the small one at the edge of the screen. Mascot
+   moments: onboarding, empty states, waiting for the notes, release notes, website.
 3. Calm, not zany. Reference: Bear app's bear. Anti-model: Duolingo's owl.
-4. Flat shapes only, Theme.swift-consistent. No gradients, fur, 3D, outlines.
+4. Fur and depth belong to the plush seal alone. The interface around it stays flat,
+   as Theme.swift has it.
 5. Sub rosa: a tiny rose variant of the stamp (ancient symbol of confidentiality)
    is an easter egg, not the primary mark.

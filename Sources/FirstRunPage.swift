@@ -15,8 +15,8 @@ struct FirstRunPage: View {
     var body: some View {
         Page {
             VStack(spacing: 0) {
-                ListeningSeal(width: 150)
-                    .padding(.bottom, 18)
+                LiveSeal(mood: .idle)
+                    .padding(.bottom, 6)
                 Text("Seal takes the notes")
                     .font(Theme.docTitle)
                     .padding(.bottom, 10)

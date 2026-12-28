@@ -1,0 +1,18 @@
+{
+  "images": [
+    {
+      "filename": "Seal-idle.png",
+      "idiom": "universal",
+      "scale": "1x"
+    },
+    {
+      "filename": "Seal-idle@2x.png",
+      "idiom": "universal",
+      "scale": "2x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

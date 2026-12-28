@@ -478,7 +478,14 @@ private struct WritingLine: View {
         if !settings.usingCloudNotes, case .downloading(let part) = model.phase {
             ProgressLine(text: "Getting the notes writer, \(Int(part * 100))%. This happens once.")
         } else {
-            ProgressLine(text: "Writing your notes")
+            // The seal with its notepad, in place of a spinner.
+            HStack(spacing: 10) {
+                LiveSeal(mood: .write, size: 64)
+                Text("Writing your notes")
+                    .font(Theme.docBody)
+                    .foregroundStyle(Theme.inkAI)
+            }
+            .accessibilityElement(children: .combine)
         }
     }
 }

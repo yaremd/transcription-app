@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  canvas { display: block; width: 100vw; height: 100vh; -webkit-user-select: none; user-select: none; }
+</style>
+<canvas></canvas>
+<script>
+// The seal in the app's window. seal.js draws and moves it; this page decides
+// how often. LiveSeal.swift calls start, set, go and look.
+(() => {
+  const canvas = document.querySelector('canvas');
+  const tell = what => webkit.messageHandlers.seal.postMessage(what);
+  let seal, home = 'idle', going = true, next = 0, last = 0, touched = -99;
+
+  // Awake it moves at up to 60 frames a second, asleep at 20: breathing
+  // doesn't need more, and an empty library can stay open all day.
+  const run = () => { if (!next) next = requestAnimationFrame(frame); };
+  const frame = now => {
+    next = 0;
+    if (going) run();
+    const gap = seal.mode === 'sleep' && seal.t - touched > 2 ? 48 : 15;
+    if (now - last < gap) return;
+    seal.step(Math.min(.06, last ? (now - last) / 1000 : .016));
+    last = now;
+    // Woken by a click, it looks about for a while and dozes off again.
+    if (seal.mode !== home && seal.t - touched > 14) seal.set(home);
+    seal.draw();
+  };
+
+  window.mascot = {
+    start(mode, options) {
+      home = mode;
+      try { seal = new Seal(canvas, Object.assign({ mode, manual: true }, options)); } catch { return tell('failed'); }
+      seal.onreact = () => { touched = seal.t; };
+      // Settled into its pose before it is first seen, so the still picture
+      // underneath hands over without a jump.
+      for (let i = 0; i < 45; i++) seal.step(.033);
+      seal.draw();
+      run();
+      requestAnimationFrame(() => tell('ready'));
+    },
+    set(mode) { home = mode; if (seal) { touched = -99; seal.set(mode); } },
+    // Only in the window in front does it move.
+    go(on) { if (on === going) return; going = on; last = 0; if (on && seal) run(); },
+    // Where the pointer is, in this page's points, also outside the page.
+    look(x, y) { if (seal) { seal.ptr = seal._ray({ clientX: x, clientY: y }).pl; seal.ptrT = seal.t; } },
+  };
+})();
+</script>
