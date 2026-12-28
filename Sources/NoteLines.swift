@@ -57,7 +57,7 @@ extension [NoteBlock] {
             return (before + lines.joined() + after, nil)
         }
         let mark = NoteMark.parse(self[index].text)
-        let (text, shown) = NoteMark.typed(before + NoteMark.pasted(first), on: self[index].text)
+        let (text, shown) = NoteMark.typed(NoteMark.adding(first, to: before), on: self[index].text)
         self[index].text = text
         var more = lines.dropFirst().map { NoteBlock(text: mark.following($0), at: self[index].at) }
         more[more.endIndex - 1].text += after
@@ -82,12 +82,15 @@ extension [NoteBlock] {
     }
 
     /// Puts words at the end of the last line shown before a place, and the
-    /// cursor where they begin.
+    /// cursor where they begin. Two lines were two thoughts, so a space comes
+    /// between them.
     mutating func append(_ words: String, before place: Int, shows: (NoteBlock) -> Bool) -> LineLanding? {
         guard let above = self[..<place].lastIndex(where: shows) else { return nil }
         let mark = NoteMark.parse(self[above].text)
-        if !words.isEmpty { self[above].text = mark.marking(mark.words + words) }
-        return LineLanding(line: self[above].id, place: .at(mark.words.utf16.count))
+        guard !words.isEmpty else { return LineLanding(line: self[above].id, place: .end) }
+        let there = mark.words.isEmpty || mark.words.last == " " ? mark.words : mark.words + " "
+        self[above].text = mark.marking(there + words)
+        return LineLanding(line: self[above].id, place: .at(there.utf16.count))
     }
 
     /// The cursor has gone from a line. A star says something without words;
@@ -134,7 +137,7 @@ extension LiveDraft {
     /// Several lines pasted: the last is still being typed.
     func paste(_ before: String, _ lines: [String], _ after: String, keep: () -> Void) -> String {
         let mark = NoteMark.parse(text)
-        text = NoteMark.typed(before + NoteMark.pasted(lines.first ?? ""), on: text).text
+        text = NoteMark.typed(NoteMark.adding(lines.first ?? "", to: before), on: text).text
         for words in lines.dropFirst() {
             keep()
             text = mark.following(words)
@@ -183,16 +186,22 @@ extension NoteMark {
     /// circle that was there already. Gives back the line as it is kept, and
     /// the words that are left to show.
     static func typed(_ words: String, on text: String) -> (text: String, shown: String) {
-        let mark = parse(text), typed = parse(words)
+        let mark = parse(text), typed = parse(pasted(words))
         if case .plain = typed { return (mark.marking(words), words) }
         if mark.isStar { return (mark.marking(words), words) }
         return (typed.marking(typed.words), typed.words)
     }
 
-    /// Other apps write their dots in other ways.
+    /// Other apps, and other people, write their dots in other ways.
     static func pasted(_ line: String) -> String {
         for dot in ["• ", "* ", "– ", "◦ "] where line.hasPrefix(dot) { return "- " + line.dropFirst(dot.count) }
         return line
+    }
+
+    /// The first pasted line, after what is there already. In the middle of a
+    /// line its own mark means nothing.
+    static func adding(_ line: String, to before: String) -> String {
+        before.allSatisfy(\.isWhitespace) ? line : before + parse(pasted(line)).words
     }
 
     /// A pasted line that comes after this one: with its own mark if it has

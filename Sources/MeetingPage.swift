@@ -643,7 +643,11 @@ private struct AddStep: View {
                 .frame(width: BulletDot.width, alignment: .leading)
                 .accessibilityHidden(true)
             LineText(id: Self.id, words: words, cursor: cursor, label: "Add a step", prompt: "Add a step",
-                     keys: LineKeys(typed: { words = $0; return $0 },
+                     keys: LineKeys(typed: { typed in
+                                        // It has its circle: a "[]" or a "-" typed in front adds nothing.
+                                        words = NoteMark.typed(typed, on: "[ ] ").shown
+                                        return words
+                                    },
                                     enter: { _, _ in
                                         if words.isEmpty { cursor.leave() } else { enter() }
                                         return ""
