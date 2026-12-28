@@ -286,9 +286,9 @@ private struct MeetingHeader: View {
             }
             // Who the far side was, if the transcript gave it away. A
             // question with two answers, asked once.
-            if let who = jobs.heardNames[meeting.id]?["Others"], !who.isEmpty, meeting.speakerNames == nil {
+            if let who = jobs.heardNames[meeting.id], !who.isEmpty, meeting.speakerNames == nil {
                 HStack(spacing: 14) {
-                    Text("Was this with \(who)?")
+                    Text("Was this with \(HomeList.spoken(who))?")
                         .font(Theme.body)
                         .foregroundStyle(.secondary)
                     Button("Yes") { jobs.useNames(meeting.id) }.buttonStyle(.word)

@@ -261,7 +261,9 @@ struct AskBar<Leading: View, Trailing: View>: View {
                     // One line sits centred on the buttons; more grow upward.
                     .padding(.vertical, max(0, (Self.control - height) / 2))
                     .accessibilityLabel(prompt)
-                if busy {
+                if busy, !store.showing.contains(context.meetingID) {
+                    // The answer's card is closed, so this is what says that
+                    // one is on its way.
                     ProgressView()
                         .controlSize(.small)
                         .frame(width: Self.control, height: Self.control)

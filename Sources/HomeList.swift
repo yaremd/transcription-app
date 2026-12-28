@@ -82,6 +82,12 @@ enum HomeList {
         return people.prefix(3).joined(separator: ", ") + " and \(people.count - 3) more"
     }
 
+    /// "Dana, Marcus and Priya", as it is said in a sentence.
+    static func spoken(_ people: [String]) -> String {
+        guard people.count > 1, let last = people.last else { return people.first ?? "" }
+        return people.dropLast().joined(separator: ", ") + " and " + last
+    }
+
     /// The line under a meeting's title: who and how long, or, when nobody
     /// is known, how long and what it was about.
     static func subline(_ meeting: Meeting, userName: String = "") -> String {

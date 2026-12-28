@@ -16,8 +16,9 @@ final class MeetingJobs: ObservableObject {
     /// A follow-up to copy out. In memory only: it is a draft, and nothing
     /// is ever sent from here.
     @Published private(set) var followUps: [UUID: String] = [:]
-    /// Names the model heard in the transcript, waiting for your yes.
-    @Published private(set) var heardNames: [UUID: [String: String]] = [:]
+    /// Who the far side was, by the names said in the transcript, waiting
+    /// for your yes.
+    @Published private(set) var heardNames: [UUID: [String]] = [:]
     /// The notes as they were before the last rewrite.
     @Published private(set) var before: [UUID: Written] = [:]
 
@@ -267,7 +268,8 @@ final class MeetingJobs: ObservableObject {
         askedForNames.insert(id)
         let backend = settings.notesBackend
         Task {
-            guard let names = try? await generator.suggestSpeakerNames(transcript: transcript, backend: backend),
+            guard let names = try? await generator.suggestSpeakerNames(transcript: transcript, userName: settings.userName,
+                                                                      backend: backend),
                   !names.isEmpty, self.meeting(id)?.speakerNames == nil else { return }
             heardNames[id] = names
         }
@@ -275,7 +277,7 @@ final class MeetingJobs: ObservableObject {
 
     func useNames(_ id: UUID) {
         guard let names = heardNames.removeValue(forKey: id) else { return }
-        store.update(id) { $0.speakerNames = names }
+        store.update(id) { $0.speakerNames = ["Others": names.joined(separator: ", ")] }
     }
 
     /// Remembered as asked and declined, so it isn't asked again.
@@ -342,7 +344,7 @@ final class MeetingJobs: ObservableObject {
         case "problem":
             end(.rewrite, id, problem: "The notes writer isn't on this Mac yet. Connect to the internet once, then try again.")
         case "who":
-            heardNames[id] = ["Others": "Dana"]
+            heardNames[id] = ["Dana"]
         default: break
         }
     }

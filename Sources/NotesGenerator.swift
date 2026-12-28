@@ -111,11 +111,10 @@ final class NotesGenerator {
         "і", "та", "й", "з", "до", "для", "про", "на", "у", "в", "the",
     ]
 
-    /// Reads the transcript for the participants' real names (self-intros,
-    /// how people address each other) and returns what it found, keyed by the
-    /// raw speaker label. Names it can't establish are simply absent — the
-    /// caller shows a suggestion only when there is one.
-    func suggestSpeakerNames(transcript: String, backend: NotesBackend) async throws -> [String: String] {
+    /// Reads the transcript for the names of the people on the far side, from
+    /// how they introduce themselves and address each other. Empty when it
+    /// doesn't give them away.
+    func suggestSpeakerNames(transcript: String, userName: String, backend: NotesBackend) async throws -> [String] {
         let system = """
         Identify the real names of the conversation participants from the transcript. \
         Lines labeled "You" are the app's user; lines labeled "Others" — or by voice as "S1", "S2", … — are everyone else on the call. \
@@ -126,17 +125,49 @@ final class NotesGenerator {
         Keep names spelled exactly as in the transcript.
         """
         let raw = try await dispatch(system: system, user: clippedForTitle(transcript), backend: backend)
-        var result: [String: String] = [:]
-        for line in raw.components(separatedBy: .newlines) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            for key in ["You", "Others"] where trimmed.lowercased().hasPrefix(key.lowercased() + ":") {
-                var name = String(trimmed.dropFirst(key.count + 1)).trimmingCharacters(in: .whitespaces)
-                name = name.trimmingCharacters(in: CharacterSet(charactersIn: "\"'“”«»*"))
-                guard !name.isEmpty, name.uppercased() != "UNKNOWN", name.count <= 60 else { continue }
-                result[key] = name
+        return Self.farSideNames(in: raw, transcript: transcript, userName: userName)
+    }
+
+    /// The far side's names out of the model's answer: only those somebody
+    /// said, and not your own. A small model that is asked for names would
+    /// rather make one up than say it doesn't know ("Sarah", in a meeting
+    /// where nobody was called anything).
+    static func farSideNames(in answer: String, transcript: String, userName: String) -> [String] {
+        let prefix = "others:"
+        guard let line = answer.components(separatedBy: .newlines)
+            .map({ $0.trimmingCharacters(in: .whitespaces) })
+            .first(where: { $0.lowercased().hasPrefix(prefix) }) else { return [] }
+        let said = Set(transcript.components(separatedBy: .newlines).flatMap { line in
+            // What was said, without who said it.
+            words(in: line.firstIndex(of: ":").map { String(line[line.index(after: $0)...]) } ?? line)
+                .filter { $0.first?.isUppercase == true }
+        })
+        let names = String(line.dropFirst(prefix.count))
+            .replacingOccurrences(of: " and ", with: ",")
+            .components(separatedBy: CharacterSet(charactersIn: ",;&"))
+            .map { name in
+                words(in: name).filter { word in
+                    word.first?.isUppercase == true && word != "UNKNOWN" && said.contains { isCalled(word, $0) }
+                }.joined(separator: " ")
             }
-        }
-        return result
+            .filter { !$0.isEmpty && $0.count <= 40 }
+        return HomeList.tidy(names, without: userName)
+    }
+
+    private static func words(in text: String) -> [String] {
+        text.split { !$0.isLetter && !"'’-".contains($0) }.map(String.init)
+    }
+
+    /// Whether a word somebody said is this name. In some languages a name
+    /// ends differently when its owner is spoken to: Дана is called Дано,
+    /// Тарас is called Тарасе.
+    private static func isCalled(_ name: String, _ word: String) -> Bool {
+        let name = name.lowercased(), word = word.lowercased()
+        if name == word { return true }
+        let vowels = "aeiouyаеєиіїоуюяёэы"
+        guard name.count >= 3, let ending = word.last, vowels.contains(ending) else { return false }
+        if word.dropLast() == name { return true }
+        return name.last.map(vowels.contains) == true && word.dropLast() == name.dropLast()
     }
 
     /// Answers a question about the meeting, streaming the reply as it is

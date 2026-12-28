@@ -459,6 +459,10 @@ actor MLXEngine {
     /// Models live under Application Support so they persist and stay out of the
     /// user's visible Documents folder.
     private static func makeHubApi() -> HubApi {
+        // A demo run that brings its own copy of the model leaves this
+        // folder alone as well.
+        if let copy = DemoMode.container?.appendingPathComponent("models", isDirectory: true),
+           FileManager.default.fileExists(atPath: copy.path) { return HubApi(downloadBase: copy) }
         let base = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("Seal/models", isDirectory: true)
