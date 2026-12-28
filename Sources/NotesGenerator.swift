@@ -233,28 +233,38 @@ final class NotesGenerator {
         return try await dispatch(system: system, user: user, backend: backend)
     }
 
-    /// Drafts a ready-to-send follow-up message from the meeting.
-    func draftFollowUp(transcript: String, notes: String, sender: String, languageHint: String,
+    /// Drafts a ready-to-send follow-up message from the meeting. `names` are
+    /// the others, as far as the app knows them.
+    func draftFollowUp(transcript: String, notes: String, sender: String, names: [String], languageHint: String,
                        backend: NotesBackend) async throws -> String {
         let language = Self.writeLanguage(hint: languageHint, transcript: transcript)
-        let sender = sender.trimmingCharacters(in: .whitespacesAndNewlines)
-        let system = """
-        Write the short, friendly follow-up email that the app's user sends to the others after this \
-        meeting, based only on the transcript (and notes if given). \
-        The user's lines are labeled "You". Write as them, in the first person: "I'll send the summary", \
-        never their own name followed by "will". \
-        Give it a subject line, a greeting to the others by name, what was decided, who does what next, \
-        and a sign-off \(sender.isEmpty ? "without a name, because the user's isn't known" : "as \(sender)"). \
-        Leave out anything nobody said or took on. It must be ready to send, so never write a \
-        placeholder in brackets. \
-        Plain text: short paragraphs, "- " before the items of a list, no Markdown, no headings, no bold. \
-        \(languageRule(language))
-        """
+        let system = followUpPrompt(sender: sender, names: names, language: language)
         var user = "TRANSCRIPT:\n\(transcript)"
         if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             user += "\n\nNOTES:\n\(notes)"
         }
         return Self.withoutBlanks(try await dispatch(system: system, user: user, backend: backend))
+    }
+
+    /// Nothing in it reads like a line of an email: a small model hands an
+    /// example back as if somebody had said it. The same goes for names. Told
+    /// to greet people by name it makes the names up, so it is told which.
+    func followUpPrompt(sender: String, names: [String], language: String) -> String {
+        let sender = sender.trimmingCharacters(in: .whitespacesAndNewlines)
+        let greeting = names.isEmpty ? "a greeting that names nobody, because the others' names aren't known"
+            : "a greeting to \(HomeList.spoken(names))"
+        return """
+        Write the short, friendly follow-up email that the app's user sends to the others after this \
+        meeting, based only on the transcript (and notes if given). \
+        The user's lines are labeled "You". Write as them, in the first person: what they took on is \
+        "I'll", never their own name followed by "will". \
+        Give it a subject line, \(greeting), what was decided, who does what next, \
+        and a sign-off \(sender.isEmpty ? "without a name, because the user's isn't known" : "as \(sender)"). \
+        Leave out anything nobody said or took on, and never make up a name. It must be ready to send, \
+        so never write a placeholder in brackets. \
+        Plain text: short paragraphs, "- " before the items of a list, no Markdown, no headings, no bold. \
+        \(languageRule(language))
+        """
     }
 
     /// Without the lines that are nothing but a blank to fill in ("[Your
@@ -269,24 +279,39 @@ final class NotesGenerator {
     /// Extracts concrete action items from the meeting as a list of strings.
     func extractActionItems(transcript: String, notes: String, languageHint: String, backend: NotesBackend) async throws -> [String] {
         let language = Self.writeLanguage(hint: languageHint, transcript: transcript)
-        let system = """
-        List the concrete next steps that were agreed in this meeting. \
-        Output ONLY the steps, one per line, with no numbering, bullets, or extra commentary. \
-        Begin each line with who will do it, then a colon, then the step: "You: send the deck", "Dana: book the room". \
-        Write "You" for the app's user, whose lines are labeled "You", even when their name is known. \
-        For anyone else use the name or label the transcript has for them. \
-        If nobody took the step on, write it without a name. If there are none, output exactly: NONE. \
-        \(languageRule(language))
-        """
+        let system = stepsPrompt(language: language)
         var user = "TRANSCRIPT:\n\(transcript)"
         if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             user += "\n\nNOTES:\n\(notes)"
         }
-        let raw = try await dispatch(system: system, user: user, backend: backend)
-        return raw
-            .components(separatedBy: .newlines)
-            .map { stripBullet($0) }
-            .filter { !$0.isEmpty && $0.uppercased() != "NONE" }
+        return steps(in: try await dispatch(system: system, user: user, backend: backend))
+    }
+
+    /// In words only, like `followUpPrompt`: an example of a step came back
+    /// as a step, in meetings where nobody had said anything of the kind.
+    func stepsPrompt(language: String) -> String {
+        """
+        List the tasks that are left to do after this meeting: what somebody in the transcript said they \
+        will do, or was asked to do. A decision, an opinion, or something already done is not a task. \
+        When somebody is asked and says yes, the task belongs to the one who said yes. \
+        Output ONLY the tasks, each one once, one per line, with no numbering, bullets, or extra commentary. \
+        Begin each line with who will do it, then a colon, then the task in a few words of your own, \
+        starting with a verb. \
+        Write "You" for the app's user, whose lines are labeled "You", even when their name is known. \
+        For anyone else use the name the transcript has for them. \
+        If nobody took the task on, write it without a name. If there are no tasks, output exactly: NONE. \
+        \(languageRule(language))
+        """
+    }
+
+    /// The answer's lines as steps. "NONE", for the whole meeting or for one
+    /// person in it, is no step.
+    func steps(in answer: String) -> [String] {
+        answer.components(separatedBy: .newlines).map(stripBullet).filter { line in
+            let task = line.firstIndex(of: ":").map { line[line.index(after: $0)...] } ?? line[...]
+            let word = task.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
+            return !word.isEmpty && word.uppercased() != "NONE"
+        }
     }
 
     private func stripBullet(_ line: String) -> String {

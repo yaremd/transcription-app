@@ -177,7 +177,7 @@ final class MeetingJobs: ObservableObject {
         guard entitlements.allows(.actionTracking) else { return }
         guard !staged, let meeting = meeting(id), !meeting.lines.isEmpty, !isRunning(.steps, for: id) else { return }
         begin(.steps, id)
-        let transcript = meeting.aiTranscript(userName: settings.userName)
+        let transcript = meeting.namedTranscript
         let hint = hint(for: meeting), backend = settings.notesBackend
         Task {
             do {
@@ -195,13 +195,14 @@ final class MeetingJobs: ObservableObject {
         guard entitlements.allows(.followUpDraft) else { return entitlements.requestUpgrade(for: .followUpDraft) }
         guard !staged, let meeting = meeting(id), !meeting.lines.isEmpty, !isRunning(.followUp, for: id) else { return }
         begin(.followUp, id)
-        let transcript = meeting.aiTranscript(userName: settings.userName)
+        let transcript = meeting.namedTranscript
         let sender = meeting.speakerNames?["You"] ?? settings.userName
+        let names = HomeList.people(in: meeting, userName: settings.userName)
         let hint = hint(for: meeting), backend = settings.notesBackend
         Task {
             do {
                 followUps[id] = try await generator.draftFollowUp(transcript: transcript, notes: meeting.notes, sender: sender,
-                                                                  languageHint: hint, backend: backend)
+                                                                  names: names, languageHint: hint, backend: backend)
                 end(.followUp, id)
             } catch {
                 end(.followUp, id, problem: error.localizedDescription)
