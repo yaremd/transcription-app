@@ -59,6 +59,71 @@ final class AudioImportTests: XCTestCase {
         try await check(recording("interview.wav", seconds: 3, channels: 2), seconds: 3)
     }
 
+    /// Some apps save a call with each side on a track of its own. Both are
+    /// heard when it plays, so both come in, each at the time it was said.
+    func testACallWithEachSideOnItsOwnTrackComesInWhole() async throws {
+        // Assets, not files: a track is only good for as long as its asset is there.
+        let sides = [(AVURLAsset(url: try recording("mine.m4a", seconds: 3)), 0.0),
+                     (AVURLAsset(url: try recording("theirs.m4a", seconds: 3)), 5.0)]
+        let call = AVMutableComposition()
+        for (side, start) in sides {
+            let sound = try await side.loadTracks(withMediaType: .audio)[0]
+            let track = try XCTUnwrap(call.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid))
+            try track.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(seconds: 3, preferredTimescale: 48_000)),
+                                      of: sound, at: CMTime(seconds: start, preferredTimescale: 48_000))
+        }
+        let source = root.appendingPathComponent("call.mov")
+        let export = try XCTUnwrap(AVAssetExportSession(asset: call, presetName: AVAssetExportPresetPassthrough))
+        export.outputURL = source
+        export.outputFileType = .mov
+        await export.export()
+        XCTAssertEqual(export.status, .completed)
+
+        let destination = root.appendingPathComponent("library.system.m4a")
+        let copy = try await AudioImport.copySound(of: source, to: destination)
+        XCTAssertEqual(copy.duration, 8, accuracy: 0.2)
+        let file = try AVAudioFile(forReading: destination)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
+        try file.read(into: buffer)
+        let samples = Array(UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength)))
+        func loudness(_ from: Double, _ to: Double) -> Float {
+            AudioMonitor.rms(of: Array(samples[Int(from * 16_000)..<Int(to * 16_000)]))
+        }
+        XCTAssertGreaterThan(loudness(0.5, 2.5), 0.1, "the first side")
+        XCTAssertLessThan(loudness(3.5, 4.5), 0.01, "the pause between them")
+        XCTAssertGreaterThan(loudness(5.5, 7.5), 0.1, "the other side")
+    }
+
+    /// An app with no file to point at can hand the sound over without its
+    /// name. What the system calls the copy then is no title.
+    func testADropKeepsTheNameItCameWithAndNoOther() async throws {
+        let sound = try Data(contentsOf: recording("memo.m4a", seconds: 1))
+        func dropped(as name: String?) async throws -> URL {
+            let provider = NSItemProvider()
+            provider.suggestedName = name
+            provider.registerDataRepresentation(forTypeIdentifier: "com.apple.m4a-audio", visibility: .all) { done in
+                done(sound, nil)
+                return nil
+            }
+            let arrived = expectation(description: "the recording")
+            var file: URL?
+            XCTAssertTrue(AudioImport.drop([provider]) { url, temporary in
+                XCTAssertTrue(temporary)
+                file = url
+                arrived.fulfill()
+            })
+            await fulfillment(of: [arrived], timeout: 10)
+            let url = try XCTUnwrap(file)
+            addTeardownBlock { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            XCTAssertEqual(try Data(contentsOf: url), sound)
+            return url
+        }
+        let nameless = try await dropped(as: nil), named = try await dropped(as: "Kitchen plans")
+        XCTAssertEqual(nameless.lastPathComponent, "Recording.m4a")
+        XCTAssertNil(AudioImport.givenName(nameless))
+        XCTAssertEqual(AudioImport.givenName(named), "Kitchen plans")
+    }
+
     func testWhatIsNotARecordingIsRefused() async throws {
         let fake = root.appendingPathComponent("notes.m4a")
         try Data("not sound".utf8).write(to: fake)

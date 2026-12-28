@@ -263,6 +263,12 @@ extension RootView {
                 later(7) { monitor.snapDemoImage(URL(fileURLWithPath: path)) }
             }
         }
+        // Recordings to bring in, since nothing can drop a file on the window
+        // or pick one in the panel: "/a/One.m4a:/b/Two.m4a". Making them into
+        // meetings takes the models, so it needs SEAL_DEMO_MODEL=1 as well.
+        if let files = env["SEAL_DEMO_IMPORT"]?.split(separator: ":"), !files.isEmpty {
+            later(1) { jobs.importRecordings(files.map { URL(fileURLWithPath: String($0)) }) }
+        }
         let latest = store.meetings.max { $0.date < $1.date }
         let parts = (env["SEAL_DEMO_PAGE"] ?? "").split(separator: ":", maxSplits: 1).map(String.init)
         switch parts.first {

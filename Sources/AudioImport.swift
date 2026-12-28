@@ -46,21 +46,17 @@ enum AudioImport {
         let tracks: [AVAssetTrack]
         do { tracks = try await asset.loadTracks(withMediaType: .audio) } catch { throw Failure.unreadable }
         guard !tracks.isEmpty else { throw Failure.noSound }
-        // Alternatives of the same sound sit side by side, and only the one
-        // that would be played is enabled.
-        var track = tracks[0]
-        for candidate in tracks {
-            let enabled = try? await candidate.load(.isEnabled)
-            if enabled == true {
-                track = candidate
-                break
-            }
-        }
+        // Everything that would be heard when it is played, mixed into one: a
+        // saved call can have each side on a track of its own. Alternatives of
+        // the same sound sit side by side too, and of those only one is enabled.
+        var heard: [AVAssetTrack] = []
+        for track in tracks where (try? await track.load(.isEnabled)) == true { heard.append(track) }
+        if heard.isEmpty { heard = [tracks[0]] }
 
         let working = FileManager.default.temporaryDirectory
             .appendingPathComponent("SealImport-\(UUID().uuidString).m4a")
         defer { try? FileManager.default.removeItem(at: working) }
-        let frames = try write(track, of: asset, to: working)
+        let frames = try write(heard, of: asset, to: working)
         let duration = Double(frames) / sampleRate
         guard duration >= 0.5 else { throw Failure.tooShort }
         try? FileManager.default.removeItem(at: destination)
@@ -71,11 +67,11 @@ enum AudioImport {
     private static let sampleRate = 16_000.0
 
     /// Returns how many samples were written. The file is closed on return.
-    private static func write(_ track: AVAssetTrack, of asset: AVAsset, to url: URL) throws -> Int {
+    private static func write(_ tracks: [AVAssetTrack], of asset: AVAsset, to url: URL) throws -> Int {
         guard let reader = try? AVAssetReader(asset: asset),
               let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate,
                                          channels: 1, interleaved: false) else { throw Failure.unreadable }
-        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+        let output = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM,
             AVSampleRateKey: sampleRate,
             AVNumberOfChannelsKey: 1,
@@ -162,6 +158,15 @@ enum AudioImport {
         }
     }
 
+    /// Sound can be handed over without its name, and the system then calls
+    /// the copy after its kind ("Apple MPEG-4 audio.m4a"). Nobody gave it that
+    /// name, so it gets one that `givenName` doesn't take for a title either.
+    private static func nameToKeep(_ file: URL, type: String) -> String {
+        let name = file.deletingPathExtension().lastPathComponent
+        guard name == UTType(type)?.localizedDescription || name == type else { return file.lastPathComponent }
+        return URL(fileURLWithPath: "Recording").appendingPathExtension(file.pathExtension).lastPathComponent
+    }
+
     static let droppable: [UTType] = [.fileURL, .audiovisualContent]
 
     /// A file from Finder is read where it is. An app that has no file to
@@ -185,7 +190,7 @@ enum AudioImport {
                     guard let url else { return }
                     let folder = FileManager.default.temporaryDirectory
                         .appendingPathComponent("SealDrop-\(UUID().uuidString)", isDirectory: true)
-                    let kept = folder.appendingPathComponent(url.lastPathComponent)
+                    let kept = folder.appendingPathComponent(nameToKeep(url, type: type))
                     do {
                         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                         try FileManager.default.copyItem(at: url, to: kept)
