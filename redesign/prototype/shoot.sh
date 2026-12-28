@@ -22,5 +22,5 @@ for name in "${names[@]}"; do
   done
 done
 SEAL_PROTO_SHOTS="$list" SEAL_PROTO_OUT="$shots" \
-  SEAL_PROTO_PICTURES="$repo/Support/Assets.xcassets/SealListening.imageset" \
+  SEAL_PROTO_PICTURES="$repo/Support/Assets.xcassets/Seal-idle.imageset" \
   SEAL_PROTO_FRONT="${SEAL_PROTO_FRONT:-0}" "$here/.build/SealPrototype"

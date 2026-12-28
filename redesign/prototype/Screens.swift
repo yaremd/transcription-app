@@ -587,7 +587,7 @@ struct FirstRunPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Pup(name: "seal-listening", width: 150, ratio: 300.0 / 175.0)
+            Pup(name: "Seal-idle", width: 190, ratio: 1)
                 .padding(.bottom, 18)
             Text("Seal takes the notes")
                 .font(Face.title)

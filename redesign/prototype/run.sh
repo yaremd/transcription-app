@@ -5,5 +5,5 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 [ -x "$here/.build/SealPrototype" ] || "$here/build.sh"
 SEAL_PROTO_USE=1 \
-SEAL_PROTO_PICTURES="$here/../../Support/Assets.xcassets/SealListening.imageset" \
+SEAL_PROTO_PICTURES="$here/../../Support/Assets.xcassets/Seal-idle.imageset" \
   exec "$here/.build/SealPrototype"
