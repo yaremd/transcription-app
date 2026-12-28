@@ -41,7 +41,7 @@ final class EdgeTabPanel: NSPanel {
 struct EdgeTabView: View {
     @ObservedObject var model: EdgeTabModel
     @ObservedObject var monitor: AudioMonitor
-    let openApp: () -> Void
+    let openApp: @MainActor () -> Void
     let hover: (Bool) -> Void
     let drag: (EdgeTabDrag) -> Void
 
@@ -129,8 +129,8 @@ struct EdgeTabView: View {
                     moved = false
                 }
         )
-        .help(monitor.isPaused ? "Paused — click to open Seal, drag to move"
-                               : "Recording — click to open Seal, drag to move")
+        .help(monitor.isPaused ? "Paused. Click to open Seal, drag to move it"
+                               : "Recording. Click to open Seal, drag to move it")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(monitor.isPaused ? "Seal, recording paused" : "Seal, recording")
         .accessibilityAddTraits(.isButton)
@@ -242,5 +242,16 @@ struct EdgeTabView: View {
         .buttonStyle(.plain)
         .help(label)
         .accessibilityLabel(label)
+    }
+}
+
+extension View {
+    /// Reports this view's width as it changes.
+    fileprivate func trackingWidth(_ width: Binding<CGFloat>) -> some View {
+        background {
+            GeometryReader { geo in
+                Color.clear.onChange(of: geo.size.width, initial: true) { _, new in width.wrappedValue = new }
+            }
+        }
     }
 }

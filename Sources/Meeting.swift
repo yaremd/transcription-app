@@ -49,6 +49,7 @@ enum NoteMark {
         if s == "[x]" || s == "[X]" { return .task(done: true, body: "") }
         if s == "[]" || s == "[ ]" { return .task(done: false, body: "") }
         if s.hasPrefix("- ") { return .bullet(String(s.dropFirst(2))) }
+        if s == "-", text.last == " " { return .bullet("") }   // a dot with nothing after it yet
         if s.hasPrefix("★") { return .highlight(String(s.dropFirst()).trimmingCharacters(in: .whitespaces)) }
         if s.hasPrefix("☆") { return .flagged(String(s.dropFirst()).trimmingCharacters(in: .whitespaces)) }
         return .plain(text)
@@ -246,6 +247,16 @@ extension Meeting {
                 text: frame.transcriptLine))
         }
         return out
+    }
+
+    /// The transcript with everybody under the name the page shows them by:
+    /// "You", "Dana", "Speaker 2". What people are going to read is made from
+    /// this one, so that no label of ours ("S2") turns up in it.
+    var namedTranscript: String {
+        Self.interleaved(
+            speech: lines.map { (at: $0.at, text: "\($0.speaker == "You" ? "You" : displayLabel(for: $0)): \($0.text)") },
+            frames: frames ?? []
+        ).joined(separator: "\n")
     }
 
     /// The "PARTICIPANTS: You = Dmytro; S1 = Daniel" header the prompts carry —

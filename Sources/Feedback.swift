@@ -75,8 +75,8 @@ enum DeveloperMail {
     }
 }
 
-/// The question, at the foot of the sidebar: beside the meetings, over
-/// nothing, and gone after one click.
+/// The question, resting on the bar of the home page the way an answer rests
+/// on the bar of a meeting, and gone after one click.
 struct FeedbackCard: View {
     /// True once "Works well" was picked, while the card offers the email.
     let thanking: Bool
@@ -86,17 +86,16 @@ struct FeedbackCard: View {
     let close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
                 Text(thanking ? "Good to hear" : "How is Seal working for you?")
-                    .font(Theme.bodyMedium)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+                    .font(Theme.docBodyMedium)
+                Spacer(minLength: 16)
                 Button(action: close) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 16, height: 16)
+                        .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -106,36 +105,27 @@ struct FeedbackCard: View {
             Text(thanking
                  ? "What do you use it for? A sentence helps decide what comes next."
                  : "Seal can't see how it's going. Nothing is sent unless you send it.")
-                .font(Theme.meta)
+                .font(Theme.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if thanking {
-                Button("Write an email…", action: writeEmail)
-                    .buttonStyle(.linearQuietCompact)
-                    .help("Opens an email you can read and change before you send it")
-            } else {
-                // Side by side where the sidebar is wide enough, stacked where
-                // it isn't: a clipped answer is no answer.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { answers }
-                    VStack(alignment: .leading, spacing: 6) { answers }
+            HStack(spacing: 18) {
+                if thanking {
+                    Button("Write an email…", action: writeEmail)
+                        .help("Opens an email you can read and change before you send it")
+                } else {
+                    Button("Works well", action: worksWell)
+                    Button("Something's wrong…", action: somethingWrong)
                 }
             }
+            .buttonStyle(.word)
+            .padding(.top, 5)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surfacePanel()
-        .padding(10)
-    }
-
-    @ViewBuilder
-    private var answers: some View {
-        Button("Works well", action: worksWell)
-            .buttonStyle(.linearQuietCompact)
-            .fixedSize()
-        Button("Something's wrong…", action: somethingWrong)
-            .buttonStyle(.linearQuietCompact)
-            .fixedSize()
+        .padding(.leading, 21)
+        .padding(.trailing, 14)
+        .padding(.top, 14)
+        .padding(.bottom, 18)
+        .frame(maxWidth: 420, alignment: .leading)
+        .floatingGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), frosted: true)
     }
 }
 

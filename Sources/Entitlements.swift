@@ -480,7 +480,7 @@ final class EntitlementService: ObservableObject {
     }
 
     /// The HMAC key lives in the Keychain (generated once per Mac). Under
-    /// test the Keychain reads empty (see `Keychain.isUnderTest`), so each
+    /// test the Keychain reads empty (see `Keychain.isOffLimits`), so each
     /// test-host launch gets an ephemeral key — exactly what tests want.
     private static func keychainMACKey() -> SymmetricKey {
         let account = "entitlementMAC"

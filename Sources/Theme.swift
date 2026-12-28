@@ -14,11 +14,11 @@ enum Theme {
 
     /// App and detail-pane background.
     static let background = dynamic(light: 0xFCFDFB, dark: 0x0C0F0E)
-    /// Sidebar, one small step apart from the content pane.
+    /// One small step apart from the page: the list in the template editor.
     static let sidebar = dynamic(light: 0xF6F8F4, dark: 0x0F1211)
     /// Raised surfaces: sheets, tiles, buttons at rest.
     static let surface = dynamic(light: 0xFFFFFF, dark: 0x161A18)
-    /// Sunken wells: the transcript area, editors, result blocks.
+    /// Sunken wells: boxes to type in.
     static let inset = dynamic(light: 0xF7F9F6, dark: 0x0F1312)
 
     // MARK: - Lines
@@ -27,8 +27,6 @@ enum Theme {
     static let border = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.10)
     /// Quieter line for horizontal dividers.
     static let divider = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.07)
-    /// Empty track behind level meters.
-    static let track = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.07, darkAlpha: 0.09)
     /// Wash behind a hovered control.
     static let hover = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.045, darkAlpha: 0.06)
 
@@ -63,7 +61,7 @@ enum Theme {
     /// Linear indigo, and the sidebar selection alone stayed purple. Match
     /// `selection`, never `accent` — the asset also drives white-on-accent
     /// system chrome, and white on lime is unreadable.
-    static let selection = dynamic(light: 0x14513C, dark: 0x1E5C46)
+    static let selection = dynamic(light: 0x14513C, dark: 0x2B8260)
 
     /// Others / system audio / success.
     ///
@@ -94,10 +92,8 @@ enum Theme {
     static let red = dynamic(light: 0xDC3E42, dark: 0xEB5757)
     static let amber = dynamic(light: 0xBF7A18, dark: 0xE2A336)
 
-    /// Chip label text — a fixed neutral, deliberately NOT a semantic label
-    /// color: inside a selected, accent-filled sidebar row macOS flips semantic
-    /// labels to white, which then vanishes against the chip's own light
-    /// surface. A fixed gray stays legible on the chip in every row state.
+    /// The words on a chip: a fixed neutral, because macOS turns its own
+    /// label colors white inside a selected row.
     static let chipText = dynamic(light: 0x565A63, dark: 0x9DA1AA)
 
     /// The categorical set: one colour per *category*, where the categories
@@ -148,8 +144,6 @@ enum Theme {
 
     // MARK: - Type scale
 
-    /// 20pt document titles (a saved meeting's title).
-    static let pageTitle = Font.system(size: 20, weight: .semibold)
     /// 15pt pane titles.
     static let title = Font.system(size: 15, weight: .semibold)
     /// 13pt standard UI text.
@@ -169,19 +163,33 @@ enum Theme {
     // 15pt on a 640pt measure — roughly 70 characters a line — with the line
     // height opened up to about 1.5.
 
-    /// The meeting's title at the top of its page.
-    static let docTitle = Font.system(size: 24, weight: .semibold)
+    /// The title at the top of a page: a meeting's name, "Today".
+    static let docTitle = Font.system(size: 26, weight: .semibold)
     /// Notes, jotted notes, the follow-up draft.
     static let docBody = Font.system(size: 15)
     static let docBodyMedium = Font.system(size: 15, weight: .medium)
     /// "## Summary"-level headings inside the notes.
     static let docHeading = Font.system(size: 15, weight: .semibold)
-    /// Checklist rows and other document furniture a step below the prose.
-    static let docSmall = Font.system(size: 14)
     /// The widest a line of notes is allowed to run.
     static let docMeasure: CGFloat = 640
     /// Extra leading between lines of document text.
     static let docLineSpacing: CGFloat = 5
+
+    // MARK: - The page
+    //
+    // Every screen in the window is the same page: one column of `docMeasure`,
+    // a quiet strip at its left that says when or who, and one bar at the
+    // bottom that is always in the same place.
+
+    /// What the column keeps clear of the window's edges.
+    static let pageMargin: CGFloat = 28
+    /// The strip at the column's left: a row's time, a line's speaker.
+    static let pageLead: CGFloat = 64
+    /// The bar's height, whatever is in it.
+    static let barHeight: CGFloat = 50
+    /// The widest the bar runs: the column and its rows' hover wash, so no
+    /// text ever shows beside it as the page scrolls underneath.
+    static let barWidth: CGFloat = docMeasure + 24
 
     // MARK: - Helpers
 
@@ -224,16 +232,15 @@ enum Theme {
 
 // MARK: - Section label
 
-/// The 11pt uppercase tracked label that heads each content section.
+/// The quiet words over a field or a group in a sheet.
 struct SectionLabel: View {
     let text: String
 
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 11, weight: .semibold))
-            .tracking(0.7)
+        Text(text)
+            .font(.system(size: 12, weight: .medium))
             .foregroundStyle(.secondary)
     }
 }
@@ -250,15 +257,9 @@ struct ThemeDivider: View {
 // MARK: - Panels
 
 extension View {
-    /// A sunken, hairline-bordered well (transcript area, editors, results).
+    /// A sunken, hairline-bordered well to type in.
     func insetPanel(radius: CGFloat = 8) -> some View {
         background(Theme.inset, in: RoundedRectangle(cornerRadius: radius))
-            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.border, lineWidth: 1))
-    }
-
-    /// A raised, hairline-bordered surface (tiles, sheets' inner panels).
-    func surfacePanel(radius: CGFloat = 8) -> some View {
-        background(Theme.surface, in: RoundedRectangle(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.border, lineWidth: 1))
     }
 }
@@ -305,7 +306,7 @@ struct FloatingGlassGroup<Content: View>: View {
 
 // MARK: - Chips
 
-/// A small bordered chip with a colored dot: tags, statuses.
+/// A tag with its colour, and a cross to take it off.
 struct TagChip: View {
     let text: String
     var dotColor: Color? = nil
@@ -317,22 +318,28 @@ struct TagChip: View {
                 .fill(dotColor ?? Theme.tagColor(text))
                 .frame(width: 5, height: 5)
             Text(text)
-                .font(Theme.meta)
+                .font(Theme.sub)
                 .foregroundStyle(Theme.chipText)
                 .lineLimit(1)
             if let onRemove {
                 Button(action: onRemove) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 7, weight: .bold))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("Remove this tag")
+                .accessibilityLabel("Remove \(text)")
+                .padding(.leading, -3)
             }
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2.5)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 4))
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.border, lineWidth: 1))
+        .padding(.leading, 9)
+        .padding(.trailing, onRemove == nil ? 9 : 3)
+        .frame(height: 22)
+        .background(Theme.surface, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
     }
 }
 
@@ -414,14 +421,15 @@ extension ButtonStyle where Self == LinearButtonStyle {
     static var linearPrimary: LinearButtonStyle { .init(kind: .primary) }
     static var linearQuiet: LinearButtonStyle { .init(kind: .quiet) }
     static var linearDestructive: LinearButtonStyle { .init(kind: .destructive) }
-    static var linearQuietCompact: LinearButtonStyle { .init(kind: .quiet, compact: true) }
-    static var linearDestructiveCompact: LinearButtonStyle { .init(kind: .destructive, compact: true) }
+    // The small ones are pills, like every other button on the pages.
+    static var linearQuietCompact: LinearButtonStyle { .init(kind: .quiet, compact: true, capsule: true) }
+    static var linearDestructiveCompact: LinearButtonStyle { .init(kind: .destructive, compact: true, capsule: true) }
     /// A caller-supplied tint is a saturated semantic color (red, green),
     /// dark enough for white in both appearances.
     static func linearPrimary(tint: Color) -> LinearButtonStyle {
         .init(kind: .primary, tint: tint, onTint: .white)
     }
-    static var linearPrimaryCompact: LinearButtonStyle { .init(kind: .primary, compact: true) }
+    static var linearPrimaryCompact: LinearButtonStyle { .init(kind: .primary, compact: true, capsule: true) }
 }
 
 // MARK: - Text fields

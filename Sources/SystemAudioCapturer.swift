@@ -159,7 +159,7 @@ final class SystemAudioCapturer: NSObject, SCStreamOutput {
         stopProcessTap()
         do {
             try startProcessTap()
-            onNotice?("The call's audio stopped arriving — Seal reconnected to it.")
+            onNotice?("The call's audio stopped arriving. Seal reconnected to it.")
         } catch {
             log.error("rebuilding the tap failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -236,7 +236,7 @@ final class SystemAudioCapturer: NSObject, SCStreamOutput {
         var newTapID = AudioObjectID(kAudioObjectUnknown)
         var status = AudioHardwareCreateProcessTap(description, &newTapID)
         guard status == noErr, newTapID != kAudioObjectUnknown else {
-            throw TapError(message: "couldn't create the system audio tap (err \(status)) — check System Settings → Privacy & Security → Screen & System Audio Recording")
+            throw TapError(message: "couldn't create the system audio tap (err \(status)). Check System Settings → Privacy & Security → Screen & System Audio Recording")
         }
         tapID = newTapID
 

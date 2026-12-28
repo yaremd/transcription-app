@@ -111,11 +111,10 @@ final class NotesGenerator {
         "і", "та", "й", "з", "до", "для", "про", "на", "у", "в", "the",
     ]
 
-    /// Reads the transcript for the participants' real names (self-intros,
-    /// how people address each other) and returns what it found, keyed by the
-    /// raw speaker label. Names it can't establish are simply absent — the
-    /// caller shows a suggestion only when there is one.
-    func suggestSpeakerNames(transcript: String, backend: NotesBackend) async throws -> [String: String] {
+    /// Reads the transcript for the names of the people on the far side, from
+    /// how they introduce themselves and address each other. Empty when it
+    /// doesn't give them away.
+    func suggestSpeakerNames(transcript: String, userName: String, backend: NotesBackend) async throws -> [String] {
         let system = """
         Identify the real names of the conversation participants from the transcript. \
         Lines labeled "You" are the app's user; lines labeled "Others" — or by voice as "S1", "S2", … — are everyone else on the call. \
@@ -126,17 +125,49 @@ final class NotesGenerator {
         Keep names spelled exactly as in the transcript.
         """
         let raw = try await dispatch(system: system, user: clippedForTitle(transcript), backend: backend)
-        var result: [String: String] = [:]
-        for line in raw.components(separatedBy: .newlines) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            for key in ["You", "Others"] where trimmed.lowercased().hasPrefix(key.lowercased() + ":") {
-                var name = String(trimmed.dropFirst(key.count + 1)).trimmingCharacters(in: .whitespaces)
-                name = name.trimmingCharacters(in: CharacterSet(charactersIn: "\"'“”«»*"))
-                guard !name.isEmpty, name.uppercased() != "UNKNOWN", name.count <= 60 else { continue }
-                result[key] = name
+        return Self.farSideNames(in: raw, transcript: transcript, userName: userName)
+    }
+
+    /// The far side's names out of the model's answer: only those somebody
+    /// said, and not your own. A small model that is asked for names would
+    /// rather make one up than say it doesn't know ("Sarah", in a meeting
+    /// where nobody was called anything).
+    static func farSideNames(in answer: String, transcript: String, userName: String) -> [String] {
+        let prefix = "others:"
+        guard let line = answer.components(separatedBy: .newlines)
+            .map({ $0.trimmingCharacters(in: .whitespaces) })
+            .first(where: { $0.lowercased().hasPrefix(prefix) }) else { return [] }
+        let said = Set(transcript.components(separatedBy: .newlines).flatMap { line in
+            // What was said, without who said it.
+            words(in: line.firstIndex(of: ":").map { String(line[line.index(after: $0)...]) } ?? line)
+                .filter { $0.first?.isUppercase == true }
+        })
+        let names = String(line.dropFirst(prefix.count))
+            .replacingOccurrences(of: " and ", with: ",")
+            .components(separatedBy: CharacterSet(charactersIn: ",;&"))
+            .map { name in
+                words(in: name).filter { word in
+                    word.first?.isUppercase == true && word != "UNKNOWN" && said.contains { isCalled(word, $0) }
+                }.joined(separator: " ")
             }
-        }
-        return result
+            .filter { !$0.isEmpty && $0.count <= 40 }
+        return HomeList.tidy(names, without: userName)
+    }
+
+    private static func words(in text: String) -> [String] {
+        text.split { !$0.isLetter && !"'’-".contains($0) }.map(String.init)
+    }
+
+    /// Whether a word somebody said is this name. In some languages a name
+    /// ends differently when its owner is spoken to: Дана is called Дано,
+    /// Тарас is called Тарасе.
+    private static func isCalled(_ name: String, _ word: String) -> Bool {
+        let name = name.lowercased(), word = word.lowercased()
+        if name == word { return true }
+        let vowels = "aeiouyаеєиіїоуюяёэы"
+        guard name.count >= 3, let ending = word.last, vowels.contains(ending) else { return false }
+        if word.dropLast() == name { return true }
+        return name.last.map(vowels.contains) == true && word.dropLast() == name.dropLast()
     }
 
     /// Answers a question about the meeting, streaming the reply as it is
@@ -202,41 +233,85 @@ final class NotesGenerator {
         return try await dispatch(system: system, user: user, backend: backend)
     }
 
-    /// Drafts a ready-to-send follow-up message from the meeting.
-    func draftFollowUp(transcript: String, notes: String, languageHint: String, backend: NotesBackend) async throws -> String {
+    /// Drafts a ready-to-send follow-up message from the meeting. `names` are
+    /// the others, as far as the app knows them.
+    func draftFollowUp(transcript: String, notes: String, sender: String, names: [String], languageHint: String,
+                       backend: NotesBackend) async throws -> String {
         let language = Self.writeLanguage(hint: languageHint, transcript: transcript)
-        let system = """
-        You draft a concise, professional follow-up email after a meeting, based only on the \
-        transcript (and notes if given). Include: a short greeting, a one-line recap, the key \
-        decisions, and clear next steps / action items (with owners if the transcript names them), \
-        then a brief sign-off. Make it ready to send — avoid placeholder brackets like [Name] unless \
-        the transcript genuinely doesn't provide the detail. \(languageRule(language))
-        """
+        let system = followUpPrompt(sender: sender, names: names, language: language)
         var user = "TRANSCRIPT:\n\(transcript)"
         if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             user += "\n\nNOTES:\n\(notes)"
         }
-        return try await dispatch(system: system, user: user, backend: backend)
+        return Self.withoutBlanks(try await dispatch(system: system, user: user, backend: backend))
+    }
+
+    /// Nothing in it reads like a line of an email: a small model hands an
+    /// example back as if somebody had said it. The same goes for names. Told
+    /// to greet people by name it makes the names up, so it is told which.
+    func followUpPrompt(sender: String, names: [String], language: String) -> String {
+        let sender = sender.trimmingCharacters(in: .whitespacesAndNewlines)
+        let greeting = names.isEmpty ? "a greeting that names nobody, because the others' names aren't known"
+            : "a greeting to \(HomeList.spoken(names))"
+        return """
+        Write the short, friendly follow-up email that the app's user sends to the others after this \
+        meeting, based only on the transcript (and notes if given). \
+        The user's lines are labeled "You". Write as them, in the first person: what they took on is \
+        "I'll", never their own name followed by "will". \
+        Give it a subject line, \(greeting), what was decided, who does what next, \
+        and a sign-off \(sender.isEmpty ? "without a name, because the user's isn't known" : "as \(sender)"). \
+        Leave out anything nobody said or took on, and never make up a name. It must be ready to send, \
+        so never write a placeholder in brackets. \
+        Plain text: short paragraphs, "- " before the items of a list, no Markdown, no headings, no bold. \
+        \(languageRule(language))
+        """
+    }
+
+    /// Without the lines that are nothing but a blank to fill in ("[Your
+    /// Name]"), which a small model leaves however firmly it is told not to.
+    static func withoutBlanks(_ email: String) -> String {
+        email.components(separatedBy: "\n")
+            .filter { $0.range(of: #"^\s*\[[^\[\]]+\][.,]?\s*$"#, options: .regularExpression) == nil }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Extracts concrete action items from the meeting as a list of strings.
     func extractActionItems(transcript: String, notes: String, languageHint: String, backend: NotesBackend) async throws -> [String] {
         let language = Self.writeLanguage(hint: languageHint, transcript: transcript)
-        let system = """
-        Extract the concrete action items / tasks agreed in this meeting. \
-        Output ONLY the tasks, one per line, with no numbering, bullets, or extra commentary. \
-        Name the owner if the transcript does. If there are none, output exactly: NONE. \
-        \(languageRule(language))
-        """
+        let system = stepsPrompt(language: language)
         var user = "TRANSCRIPT:\n\(transcript)"
         if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             user += "\n\nNOTES:\n\(notes)"
         }
-        let raw = try await dispatch(system: system, user: user, backend: backend)
-        return raw
-            .components(separatedBy: .newlines)
-            .map { stripBullet($0) }
-            .filter { !$0.isEmpty && $0.uppercased() != "NONE" }
+        return steps(in: try await dispatch(system: system, user: user, backend: backend))
+    }
+
+    /// In words only, like `followUpPrompt`: an example of a step came back
+    /// as a step, in meetings where nobody had said anything of the kind.
+    func stepsPrompt(language: String) -> String {
+        """
+        List the tasks that are left to do after this meeting: what somebody in the transcript said they \
+        will do, or was asked to do. A decision, an opinion, or something already done is not a task. \
+        When somebody is asked and says yes, the task belongs to the one who said yes. \
+        Output ONLY the tasks, each one once, one per line, with no numbering, bullets, or extra commentary. \
+        Begin each line with who will do it, then a colon, then the task in a few words of your own, \
+        starting with a verb. \
+        Write "You" for the app's user, whose lines are labeled "You", even when their name is known. \
+        For anyone else use the name the transcript has for them. \
+        If nobody took the task on, write it without a name. If there are no tasks, output exactly: NONE. \
+        \(languageRule(language))
+        """
+    }
+
+    /// The answer's lines as steps. "NONE", for the whole meeting or for one
+    /// person in it, is no step.
+    func steps(in answer: String) -> [String] {
+        answer.components(separatedBy: .newlines).map(stripBullet).filter { line in
+            let task = line.firstIndex(of: ":").map { line[line.index(after: $0)...] } ?? line[...]
+            let word = task.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
+            return !word.isEmpty && word.uppercased() != "NONE"
+        }
     }
 
     private func stripBullet(_ line: String) -> String {

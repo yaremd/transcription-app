@@ -19,6 +19,7 @@ struct ReportProblemView: View {
     @State private var diagnostics: ProblemReport.Diagnostics?
     @State private var pickedID: UUID? = nil
     @State private var copied = false
+    @FocusState private var typing: Bool
 
     private let environment = ProblemReport.Environment.current()
 
@@ -46,74 +47,75 @@ struct ReportProblemView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Report a problem")
-                    .font(Theme.bodyMedium)
+                    .font(Theme.title)
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .buttonStyle(.linearQuietCompact)
                     .keyboardShortcut(.cancelAction)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
             ThemeDivider()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if meeting == nil && !store.meetings.isEmpty {
-                        Picker("About", selection: $pickedID) {
-                            Text("Seal in general").tag(UUID?.none)
-                            Divider()
-                            ForEach(store.meetings.prefix(Self.recentCount)) { recent in
-                                Text("\(recent.displayTitle), \(recent.date.formatted(date: .abbreviated, time: .shortened))")
-                                    .tag(UUID?.some(recent.id))
-                            }
+            VStack(alignment: .leading, spacing: 16) {
+                if meeting == nil && !store.meetings.isEmpty {
+                    Picker("About", selection: $pickedID) {
+                        Text("Seal in general").tag(UUID?.none)
+                        Divider()
+                        ForEach(store.meetings.prefix(Self.recentCount)) { recent in
+                            Text("\(recent.displayTitle), \(recent.date.formatted(date: .abbreviated, time: .shortened))")
+                                .tag(UUID?.some(recent.id))
                         }
-                        .pickerStyle(.menu)
-                        .font(Theme.body)
-                        .help("Picking a recording adds its diagnostics, never its title or words")
                     }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        SectionLabel("What went wrong?")
-                        TextEditor(text: $description)
-                            .font(Theme.body)
-                            .scrollContentBackground(.hidden)
-                            .frame(height: 68)
-                            .padding(6)
-                            .insetPanel()
-                        Text("A sentence is enough — \"the other side cut out around 20 minutes in\".")
-                            .font(Theme.meta)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        SectionLabel("What gets sent")
-                        ScrollView {
-                            Text(report)
-                                .font(.system(size: 11, design: .monospaced))
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(8)
-                        }
-                        .frame(height: 210)
-                        .insetPanel()
-                    }
-
-                    if let logURL {
-                        Toggle(isOn: $attachLog) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Attach the full diagnostics log")
-                                    .font(Theme.body)
-                                Text("Much more useful for hard problems — but it quotes what was said in this meeting. \(byteSize(of: logURL)).")
-                                    .font(Theme.meta)
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .toggleStyle(.checkbox)
-                    }
+                    .pickerStyle(.menu)
+                    .font(Theme.body)
+                    .help("Picking a recording adds its diagnostics, never its title or words")
                 }
-                .padding(16)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionLabel("What went wrong?")
+                    TextEditor(text: $description)
+                        .font(Theme.body)
+                        .scrollContentBackground(.hidden)
+                        .focused($typing)
+                        .frame(height: 68)
+                        .padding(6)
+                        .insetPanel()
+                        .accessibilityLabel("What went wrong?")
+                    Text("One sentence is enough: \"The other side cut out around 20 minutes in.\"")
+                        .font(Theme.meta)
+                        .foregroundStyle(.secondary)
+                }
+
+                // It takes whatever height is left, so the whole sheet fits.
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionLabel("What gets sent")
+                    ScrollView {
+                        Text(report)
+                            .font(.system(size: 11, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                    }
+                    .frame(maxHeight: .infinity)
+                    .insetPanel()
+                }
+
+                if let logURL {
+                    Toggle(isOn: $attachLog) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Attach the full diagnostics log")
+                                .font(Theme.body)
+                            Text("Much more useful for hard problems, but it quotes what was said in this meeting. \(byteSize(of: logURL)).")
+                                .font(Theme.meta)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .toggleStyle(.checkbox)
+                }
             }
+            .padding(20)
 
             ThemeDivider()
             HStack(spacing: 8) {
@@ -129,11 +131,12 @@ struct ReportProblemView: View {
                     .buttonStyle(.linearPrimaryCompact)
                     .keyboardShortcut(.defaultAction)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: 560, height: 560)
+        .frame(width: 560, height: 540)
         .background(Theme.background)
+        .onAppear { typing = true }
         .task(id: subject?.id) {
             // Another recording picked: nothing of the last one may stay.
             attachLog = false
@@ -153,8 +156,7 @@ struct ReportProblemView: View {
     // MARK: - Actions
 
     private func copy() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(report, forType: .string)
+        copyToPasteboard(report)
         copied = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copied = false }
     }

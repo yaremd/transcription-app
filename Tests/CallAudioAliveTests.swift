@@ -149,9 +149,9 @@ final class CallAudioAliveTests: XCTestCase {
     func testCaptureTroubleReachesTheProblemReport() {
         let log = """
             0.00 session start — speed=fast language=auto keepAudio=true mic=automatic systemAudio=on
-          412.10 mic: The microphone stopped responding — restarting it.
-          903.44 call audio: The call's audio stopped arriving — Seal reconnected to it.
-         1210.02 call audio: The call's audio stopped arriving — Seal reconnected to it.
+          412.10 mic: The microphone stopped responding. Restarting it.
+          903.44 call audio: The call's audio stopped arriving. Seal reconnected to it.
+         1210.02 call audio: The call's audio stopped arriving. Seal reconnected to it.
          1244.70 call audio ERROR: Seal stopped receiving the call's audio and couldn't reconnect to it, so the other side isn't being transcribed. Stop the recording and start a new one.
          1300.00 mic: Using MacBook Pro Microphone so your headphones keep full-quality sound.
         """

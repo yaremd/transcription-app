@@ -36,6 +36,9 @@ actor MLXEngine {
         return ramGB >= 12 ? model7B : model3B
     }
 
+    /// How much of a download that is, for whoever is about to get it.
+    static var defaultModelSize: String { defaultModelID == model7B ? "4.3 GB" : "1.9 GB" }
+
     /// MLX only runs on Apple Silicon; Intel Macs fall back to the cloud option.
     static var isSupported: Bool {
         #if arch(arm64)
@@ -158,13 +161,38 @@ actor MLXEngine {
             container,
             instructions: system,
             generateParameters: GenerateParameters(maxTokens: maxTokens, temperature: temperature))
-        guard let onPartial else { return try await session.respond(to: user) }
         var text = ""
         for try await chunk in session.streamResponse(to: user) {
             text += chunk
-            onPartial(text)
+            if chunk.contains("\n"), let enough = Self.beforeRepeating(text) {
+                onPartial?(enough)
+                return enough   // leaving the stream stops the model
+            }
+            onPartial?(text)
         }
         return text
+    }
+
+    /// A small model can get stuck, and then writes the same line, or the same
+    /// few in turn, until it runs out of room: a minute of work for a list of
+    /// two hundred equal lines. Three rounds of the same is stuck. The text up
+    /// to the end of the first round, or nil while nothing goes around.
+    static func beforeRepeating(_ text: String) -> String? {
+        var lines: [(text: Substring, end: String.Index)] = []
+        var start = text.startIndex
+        while let end = text[start...].firstIndex(of: "\n") {   // the last line is still being written
+            let line = text[start..<end]
+            if !line.allSatisfy(\.isWhitespace) { lines.append((line, end)) }
+            start = text.index(after: end)
+        }
+        for length in 1...4 where lines.count >= length * 3 {
+            let last = lines.suffix(length * 3).map(\.text)
+            let round = last.prefix(length)
+            if last.dropFirst(length).prefix(length) == round, last.suffix(length) == round {
+                return String(text[..<lines[lines.count - length * 2 - 1].end])
+            }
+        }
+        return nil
     }
 
     /// Marks the model as in use right now: the idle clock restarts, and what
@@ -456,6 +484,7 @@ actor MLXEngine {
     /// Models live under Application Support so they persist and stay out of the
     /// user's visible Documents folder.
     private static func makeHubApi() -> HubApi {
+        if let copy = DemoMode.models { return HubApi(downloadBase: copy) }
         let base = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("Seal/models", isDirectory: true)

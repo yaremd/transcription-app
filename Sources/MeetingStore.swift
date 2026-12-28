@@ -142,6 +142,32 @@ final class MeetingStore: ObservableObject {
         }
     }
 
+    /// Changes the stored copy of a meeting. Everything that edits one goes
+    /// through here or does the same by hand: a page, a finished recording
+    /// and the notes writer can all have something to add to the same meeting
+    /// in the same minute, and each must add to what the others left.
+    @discardableResult
+    func update(_ id: UUID, _ change: (inout Meeting) -> Void) -> Bool {
+        guard let stored = meetings.first(where: { $0.id == id }) else { return false }
+        var meeting = stored
+        change(&meeting)
+        return meeting == stored ? true : save(meeting)
+    }
+
+    /// Ticks a next step off, or back on.
+    func setStep(_ step: UUID, done: Bool, in meeting: UUID) {
+        update(meeting) { meeting in
+            guard let index = meeting.actionItems?.firstIndex(where: { $0.id == step }) else { return }
+            meeting.actionItems?[index].done = done
+        }
+    }
+
+    /// Puts meetings in a folder, or, with none, takes them out of theirs.
+    /// A folder is only what its meetings say it is, so an empty one is gone.
+    func file(_ meetings: [Meeting], in folder: String?) {
+        for meeting in meetings { update(meeting.id) { $0.folder = folder } }
+    }
+
     /// Whether every meeting in memory is also on disk.
     var hasUnsavedMeetings: Bool { !unsaved.isEmpty }
 

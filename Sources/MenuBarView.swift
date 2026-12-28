@@ -13,7 +13,7 @@ struct MenuBarView: View {
         if monitor.isRunning {
             Text(statusLine)
 
-            Button("Stop & Save") {
+            Button("Stop") {
                 monitor.toggle()
             }
 
@@ -21,7 +21,7 @@ struct MenuBarView: View {
                 monitor.pauseResume()
             }
         } else {
-            Button("New Meeting — starts listening") {
+            Button("Record") {
                 monitor.toggle()
             }
         }
@@ -29,8 +29,7 @@ struct MenuBarView: View {
         Divider()
 
         Button("Open Seal") {
-            NSApp.activate()
-            NSApp.windows.first?.makeKeyAndOrderFront(nil)
+            LibraryWindow.show()
         }
 
         Button("Quit Seal") {

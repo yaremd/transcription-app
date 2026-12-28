@@ -32,7 +32,8 @@ enum WhisperModelStore {
     /// The Hugging Face cache root, shared with `MLXEngine.makeHubApi()`.
     /// `HubApi` appends `models/<owner>/<repo>` beneath it.
     static var downloadBase: URL {
-        FileManager.default
+        if let copy = DemoMode.models { return copy }
+        return FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("Seal/models", isDirectory: true)
     }

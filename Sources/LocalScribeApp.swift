@@ -14,6 +14,7 @@ struct LocalScribeApp: App {
     @StateObject private var pill: FloatingPillController
     @StateObject private var detector: MeetingDetector
     @StateObject private var entitlements: EntitlementService
+    @StateObject private var jobs: MeetingJobs
 
     /// Sparkle auto-updater: checks the appcast and installs signed updates.
     /// The policy delegate enforces the perpetual license's update window —
@@ -22,14 +23,15 @@ struct LocalScribeApp: App {
     private let updatePolicy: UpdatePolicy
     @StateObject private var updaterViewModel: CheckForUpdatesViewModel
 
+    /// The library window's scene, so it can be opened again once closed.
+    static let mainWindowID = "main"
+    @Environment(\.openWindow) private var openWindow
+
     /// True when the test runner launched this process. The app hosts the unit
     /// tests, so its startup work runs at test startup too — and a test run has
     /// no business fetching the appcast, listening for meetings, or putting a
     /// floating panel on screen. (What actually blocked the runner was the
-    /// Keychain read in `AppSettings.init`; see `Keychain.isUnderTest`.)
-    /// The library window's scene, so File → New Meeting can bring it back.
-    static let mainWindowID = "main"
-
+    /// Keychain read in `AppSettings.init`; see `Keychain.isOffLimits`.)
     static var isRunningTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
@@ -39,7 +41,7 @@ struct LocalScribeApp: App {
         // WhisperKit default its cache into ~/Documents, where iCloud Drive
         // syncs it. Moving it is cheap when there is nothing to move, and it
         // has to happen before the first load or the models download twice.
-        if !Self.isRunningTests { WhisperModelStore.migrateLegacyCacheIfNeeded() }
+        if !Self.isRunningTests, !DemoMode.isActive { WhisperModelStore.migrateLegacyCacheIfNeeded() }
 
         // Entitlements come first: the update policy consults them, and the
         // updater may check the appcast as soon as it starts.
@@ -47,7 +49,7 @@ struct LocalScribeApp: App {
         let updatePolicy = UpdatePolicy(entitlements: entitlements)
         self.updatePolicy = updatePolicy
         let updaterController = SPUStandardUpdaterController(
-            startingUpdater: !Self.isRunningTests, updaterDelegate: updatePolicy, userDriverDelegate: nil)
+            startingUpdater: !Self.isRunningTests && !DemoMode.isActive, updaterDelegate: updatePolicy, userDriverDelegate: nil)
         self.updaterController = updaterController
         _updaterViewModel = StateObject(wrappedValue: CheckForUpdatesViewModel(updater: updaterController.updater))
 
@@ -69,10 +71,9 @@ struct LocalScribeApp: App {
         _monitor = StateObject(wrappedValue: monitor)
         _pill = StateObject(wrappedValue: FloatingPillController(monitor: monitor))
         _entitlements = StateObject(wrappedValue: entitlements)
-        _detector = StateObject(wrappedValue: MeetingDetector(monitor: monitor, settings: settings, openApp: {
-            NSApp.activate(ignoringOtherApps: true)
-            NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) }?.makeKeyAndOrderFront(nil)
-        }))
+        _jobs = StateObject(wrappedValue: MeetingJobs(store: store, settings: settings, vocabulary: vocabulary,
+                                                      entitlements: entitlements))
+        _detector = StateObject(wrappedValue: MeetingDetector(monitor: monitor, settings: settings))
     }
 
     var body: some Scene {
@@ -82,24 +83,32 @@ struct LocalScribeApp: App {
                 .environmentObject(settings)
                 .environmentObject(vocabulary)
                 .environmentObject(entitlements)
+                .environmentObject(jobs)
                 // The single upgrade surface: opened by any locked control.
                 .sheet(item: $entitlements.upgradePrompt) { prompt in
                     UpgradeSheet(highlighted: prompt.feature)
                         .environmentObject(entitlements)
                 }
-                .frame(minWidth: 860, minHeight: 620)
+                .frame(minWidth: 560, minHeight: 480)
                 // Touching the controllers here guarantees SwiftUI actually
                 // creates them — an @StateObject that body never reads may never
                 // be realized, and then no pill / no meeting nudge would appear.
                 .onAppear {
-                    // A demo run must never listen for calls: with auto-start
-                    // on, a screenshot instance once recorded 20 s of whatever
-                    // the Mac was playing into its scratch container.
-                    guard !Self.isRunningTests, !DemoMode.isActive else { return }
+                    LibraryWindow.open = { openWindow(id: Self.mainWindowID) }
+                    #if DEBUG
+                    DemoDriver.prompt = { detector.stage($0) }
+                    #endif
+                    guard !Self.isRunningTests, !DemoMode.isStaged else { return }
                     pill.ensureActive()
-                    detector.activate()
+                    // An isolated run must never listen for calls: with
+                    // auto-start on, a screenshot instance once recorded 20 s
+                    // of whatever the Mac was playing. A copy to try leaves
+                    // them to the Seal that is installed.
+                    if !DemoMode.isActive { detector.activate() }
                 }
         }
+        // One column with air on both sides, about the size of a page.
+        .defaultSize(width: 880, height: 740)
         .commands {
             NewMeetingCommands(monitor: monitor)
             HelpCommands()
@@ -115,7 +124,7 @@ struct LocalScribeApp: App {
                 Button("Star This Moment") { monitor.addHighlight() }
                     .keyboardShortcut("h", modifiers: [.command, .shift])
                     .disabled(!monitor.isRunning)
-                Button("Snap the Screen") { monitor.snapScreen() }
+                Button("Save What's on the Screen") { monitor.snapScreen() }
                     .keyboardShortcut("s", modifiers: [.command, .shift])
                     .disabled(!monitor.isRunning)
             }
@@ -131,10 +140,10 @@ struct LocalScribeApp: App {
     }
 }
 
-/// File → New Meeting (⌘N). The page's own New meeting is the sidebar's first
-/// row, and a sidebar can be hidden, so the shortcut belongs to the menu. It
-/// replaces File → New Window: Seal is one library in one window. With that
-/// window closed, it starts listening and opens it on the live meeting.
+/// File → New Meeting (⌘N): the green Record button, from whichever page is
+/// showing. It replaces File → New Window: Seal is one library in one window.
+/// With that window closed, it starts listening and opens it on the live
+/// meeting.
 struct NewMeetingCommands: Commands {
     let monitor: AudioMonitor
     @Environment(\.openWindow) private var openWindow
@@ -230,10 +239,6 @@ final class FloatingPillController: ObservableObject {
             .store(in: &cancellables)
     }
 
-    private var mainWindow: NSWindow? {
-        NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) }
-    }
-
     /// Called once from the app body — makes sure the controller exists and
     /// has evaluated the current window state.
     func ensureActive() {
@@ -254,9 +259,10 @@ final class FloatingPillController: ObservableObject {
         NSApp.dockTile.badgeLabel = isRecording ? "REC" : nil
         guard isRecording else { hide(); return }
         #if DEBUG
-        // Screenshot hook for an isolated demo run: show the tab even with the
-        // app in front, folded or (`expanded`) open.
-        if DemoMode.isActive, let mode = ProcessInfo.processInfo.environment["SEAL_DEMO_PILL"] {
+        // An isolated demo run shows the tab only when it is asked to, folded
+        // or (`expanded`) open: it is somebody's screen.
+        if DemoMode.isActive {
+            guard let mode = ProcessInfo.processInfo.environment["SEAL_DEMO_PILL"] else { return }
             show()
             if mode == "expanded" { expand() }
             return
@@ -273,7 +279,7 @@ final class FloatingPillController: ObservableObject {
 
     private func show() {
         if panel == nil { panel = makePanel() }
-        screen = Self.savedScreen ?? mainWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first
+        screen = Self.savedScreen ?? LibraryWindow.current?.screen ?? NSScreen.main ?? NSScreen.screens.first
         place(width: model.expanded ? model.openWidth : Self.collapsedWidth)
         panel?.orderFrontRegardless()
     }
@@ -288,13 +294,7 @@ final class FloatingPillController: ObservableObject {
     private func makePanel() -> EdgeTabPanel {
         let content = EdgeTabView(
             model: model, monitor: monitor,
-            openApp: { [weak self] in
-                NSApp.activate(ignoringOtherApps: true)
-                if let window = self?.mainWindow {
-                    if window.isMiniaturized { window.deminiaturize(nil) }
-                    window.makeKeyAndOrderFront(nil)
-                }
-            },
+            openApp: { LibraryWindow.show(recording: true) },
             hover: { [weak self] inside in self?.hover(inside) },
             drag: { [weak self] phase in self?.drag(phase) })
         let hosting = NSHostingView(rootView: content)

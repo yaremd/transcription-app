@@ -13,14 +13,16 @@ enum Keychain {
     /// thread and the test runner times out waiting to connect, reporting only
     /// "hung before establishing connection". Tests have no business touching
     /// the user's real secrets in any case, so the store reads as empty and
-    /// ignores writes there.
-    private static var isUnderTest: Bool {
-        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    /// ignores writes there. The same goes for an isolated demo run
+    /// (`DemoMode`): on 2026-12-28 a copy signed for one asked the founder
+    /// for the real key.
+    private static var isOffLimits: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil || DemoMode.isActive
     }
 
     /// Stores (or, for an empty value, removes) a secret for `account`.
     static func set(_ value: String, account: String) {
-        guard !isUnderTest else { return }
+        guard !isOffLimits else { return }
         let base: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -44,7 +46,7 @@ enum Keychain {
 
     /// Reads the secret for `account`, or nil if none is stored.
     static func get(account: String) -> String? {
-        guard !isUnderTest else { return nil }
+        guard !isOffLimits else { return nil }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -62,7 +64,7 @@ enum Keychain {
     /// — used for the com.yarem.LocalScribe → com.yarem.Seal rename. No-op if the
     /// current service already holds a value, or the old one is empty/absent.
     static func migrateService(account: String, from oldService: String) {
-        guard !isUnderTest, oldService != service, get(account: account) == nil else { return }
+        guard !isOffLimits, oldService != service, get(account: account) == nil else { return }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: oldService,

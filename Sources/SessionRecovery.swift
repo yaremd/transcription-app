@@ -66,8 +66,8 @@ enum SessionRecovery {
                     // checkpoint only when it is the later of the two: Stop
                     // saved it and the app ended before tidying up.
                     let saved = store.meetings.first { $0.id == id }
-                    if checkpoint.lines.isEmpty {
-                        try? fm.removeItem(at: checkpointURL)   // nothing was said; nothing to bring back
+                    if checkpoint.lines.isEmpty, (checkpoint.noteBlocks ?? []).isEmpty {
+                        try? fm.removeItem(at: checkpointURL)   // nothing said or typed; nothing to bring back
                     } else if let saved, saved.duration >= checkpoint.duration {
                         try? fm.removeItem(at: checkpointURL)
                     } else if store.save(checkpoint) {

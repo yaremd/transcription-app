@@ -100,7 +100,7 @@ final class SealAppDelegate: NSObject, NSApplicationDelegate {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "A meeting isn’t saved yet"
-        alert.informativeText = "Seal couldn’t write it to your disk — usually because the disk is full. If you quit now, it will be lost."
+        alert.informativeText = "Seal couldn’t write it to your disk, usually because the disk is full. If you quit now, it will be lost."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Quit Anyway")
         NSApp.activate(ignoringOtherApps: true)

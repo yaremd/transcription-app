@@ -12,6 +12,7 @@ struct TemplateEditorSheet: View {
     @State private var name = ""
     @State private var sectionsText = ""
     @State private var guidance = ""
+    @FocusState private var naming: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,15 +20,9 @@ struct TemplateEditorSheet: View {
                 Text("Note templates")
                     .font(Theme.title)
                 Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
+                Button("Done") { dismiss() }
+                    .buttonStyle(.linearQuietCompact)
+                    .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
@@ -36,7 +31,7 @@ struct TemplateEditorSheet: View {
             HStack(spacing: 0) {
                 list
                     .frame(width: 200)
-                ThemeDivider().frame(width: 1).frame(maxHeight: .infinity)
+                Rectangle().fill(Theme.divider).frame(width: 1)
                 editor
             }
         }
@@ -51,7 +46,8 @@ struct TemplateEditorSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 SectionLabel("Built-in")
                     .padding(.horizontal, 12)
-                    .padding(.top, 12)
+                    .padding(.top, 14)
+                    .padding(.bottom, 2)
                 ForEach(NotesTemplate.all) { template in
                     Text(template.name)
                         .font(Theme.body)
@@ -61,7 +57,8 @@ struct TemplateEditorSheet: View {
                 }
                 SectionLabel("Yours")
                     .padding(.horizontal, 12)
-                    .padding(.top, 14)
+                    .padding(.top, 16)
+                    .padding(.bottom, 2)
                 ForEach(store.templates) { template in
                     Button {
                         select(template)
@@ -75,14 +72,15 @@ struct TemplateEditorSheet: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
                         .background(selectedID == template.id ? Theme.hover : .clear,
-                                    in: RoundedRectangle(cornerRadius: 5))
+                                    in: RoundedRectangle(cornerRadius: 8))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
                 Button {
-                    let created = store.add(name: "", sections: ["Summary"], guidance: "")
-                    select(created)
+                    select(store.add(name: "", sections: ["Summary"], guidance: ""))
+                    // The field comes up with the template, a moment later.
+                    Task { @MainActor in naming = true }
                 } label: {
                     Label("New template", systemImage: "plus")
                         .font(Theme.body)
@@ -101,46 +99,49 @@ struct TemplateEditorSheet: View {
     @ViewBuilder
     private var editor: some View {
         if selectedID == nil {
-            VStack(spacing: 8) {
-                Image(systemName: "square.on.square.dashed")
-                    .font(.system(size: 24, weight: .light))
-                    .foregroundStyle(.tertiary)
-                Text("Select one of your templates, or make a new one.")
+            VStack(spacing: 6) {
+                Text("Pick one of yours, or make a new one")
+                    .font(Theme.bodyMedium)
+                Text("A template decides the sections of the notes and what they pay attention to. It never changes the transcript.")
                     .font(Theme.body)
                     .foregroundStyle(.secondary)
-                Text("A template shapes the sections and focus of generated notes — the transcript itself is never changed by it.")
-                    .font(Theme.sub)
-                    .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)
-                    .frame(maxWidth: 300)
+                    .frame(maxWidth: 330)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            VStack(alignment: .leading, spacing: 12) {
-                SectionLabel("Name")
-                TextField("Client kickoff, Supervision session…", text: $name)
-                    .linearField()
-                    .onChange(of: name) { _, _ in save() }
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionLabel("Name")
+                    TextField("Name", text: $name,
+                              prompt: Text("Client kickoff, Supervision session…").foregroundStyle(.tertiary))
+                        .linearField()
+                        .focused($naming)
+                        .onChange(of: name) { _, _ in save() }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionLabel("Sections, one on each line")
+                    TextEditor(text: $sectionsText)
+                        .font(Theme.body)
+                        .scrollContentBackground(.hidden)
+                        .padding(6)
+                        .frame(maxHeight: .infinity)
+                        .insetPanel(radius: 8)
+                        .onChange(of: sectionsText) { _, _ in save() }
+                        .accessibilityLabel("Sections, one on each line")
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionLabel("Anything the notes should pay attention to")
+                    TextEditor(text: $guidance)
+                        .font(Theme.body)
+                        .scrollContentBackground(.hidden)
+                        .padding(6)
+                        .frame(height: 70)
+                        .insetPanel(radius: 8)
+                        .onChange(of: guidance) { _, _ in save() }
+                        .accessibilityLabel("Anything the notes should pay attention to")
+                }
 
-                SectionLabel("Sections — one per line")
-                TextEditor(text: $sectionsText)
-                    .font(Theme.body)
-                    .scrollContentBackground(.hidden)
-                    .padding(6)
-                    .frame(height: 120)
-                    .insetPanel(radius: 6)
-                    .onChange(of: sectionsText) { _, _ in save() }
-
-                SectionLabel("Guidance for the AI (optional)")
-                TextEditor(text: $guidance)
-                    .font(Theme.body)
-                    .scrollContentBackground(.hidden)
-                    .padding(6)
-                    .frame(height: 70)
-                    .insetPanel(radius: 6)
-                    .onChange(of: guidance) { _, _ in save() }
-
-                Spacer()
                 HStack {
                     Button("Delete template") {
                         if let selectedID { store.remove(id: selectedID) }
@@ -150,10 +151,10 @@ struct TemplateEditorSheet: View {
                     Spacer()
                     Text("Saved automatically")
                         .font(Theme.meta)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
             }
-            .padding(18)
+            .padding(20)
         }
     }
 

@@ -23,7 +23,7 @@ packages:
 settings:
   base:
     MARKETING_VERSION: "1.7"
-    CURRENT_PROJECT_VERSION: "32"
+    CURRENT_PROJECT_VERSION: "33"
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: "S4M9R72TXR"
@@ -61,7 +61,7 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSMicrophoneUsageDescription: "Seal listens to your microphone to transcribe your side of the conversation, entirely on your Mac."
         NSAudioCaptureUsageDescription: "Seal captures your Mac's audio output to transcribe the other side of a call, entirely on your Mac."
-        NSCalendarsFullAccessUsageDescription: "Seal reads your calendar only to name a recording after its meeting and list who was invited. Nothing leaves your Mac."
+        NSCalendarsFullAccessUsageDescription: "Seal shows today's meetings and names a recording after its meeting. It only reads your calendar, and nothing leaves your Mac."
         LSApplicationCategoryType: "public.app-category.productivity"
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
