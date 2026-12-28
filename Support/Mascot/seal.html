@@ -11,17 +11,20 @@
 (() => {
   const canvas = document.querySelector('canvas');
   const tell = what => webkit.messageHandlers.seal.postMessage(what);
-  let seal, home = 'idle', going = true, next = 0, last = 0, touched = -99;
+  let seal, home = 'idle', going = true, next = false, last = 0, touched = -99;
 
-  // Awake it moves at up to 60 frames a second, asleep at 20: breathing
-  // doesn't need more, and an empty library can stay open all day.
-  const run = () => { if (!next) next = requestAnimationFrame(frame); };
+  // Awake it moves at up to 60 frames a second. While it writes, 30: it is
+  // small then, and the notes need the graphics chip. Asleep it takes 12 to
+  // breathe, and an empty library can stay open all day. The page rests in
+  // between.
+  const rest = () => seal.mode === 'write' ? 31 : seal.mode === 'sleep' && seal.modeT > 2 && !seal.down && seal.pet < .05 ? 75 : 0;
+  const ask = () => requestAnimationFrame(frame);
+  const run = () => { if (next) return; next = true; const wait = rest(); if (wait) setTimeout(ask, wait); else ask(); };
   const frame = now => {
-    next = 0;
+    next = false;
     if (going) run();
-    const gap = seal.mode === 'sleep' && seal.t - touched > 2 ? 48 : 15;
-    if (now - last < gap) return;
-    seal.step(Math.min(.06, last ? (now - last) / 1000 : .016));
+    if (now - last < 15) return;
+    seal.step(Math.min(.1, last ? (now - last) / 1000 : .016));
     last = now;
     // Woken by a click, it looks about for a while and dozes off again.
     if (seal.mode !== home && seal.t - touched > 14) seal.set(home);

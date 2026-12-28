@@ -24,7 +24,7 @@ struct LiveSeal: View {
                     .resizable()
                     .interpolation(.high)
             }
-            if !DemoMode.isDrawn {
+            if !DemoMode.isDrawn, !LocalScribeApp.isRunningTests {
                 SealCanvas(mood: mood, going: active != .inactive, fine: size > 100, ready: $ready)
             }
         }
@@ -117,7 +117,9 @@ private struct SealCanvas: NSViewRepresentable {
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            if message.body as? String == "ready" { ready = true }
+            // The first frame reaches the screen a moment after this. The still
+            // fades out under it; taken away at once, it left a blink.
+            if message.body as? String == "ready" { withAnimation(.easeIn(duration: 0.2)) { ready = true } }
         }
 
         /// It watches the pointer anywhere in its window, not only over itself.
