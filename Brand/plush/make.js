@@ -54,6 +54,7 @@ const set = (name, one, two) => {
   // At the edge it is a head and shoulders, a little closer.
   const edge = { zoom: 1.2, cy: .16, shadow: false, shells: 26 };
   set('SealEdge', ...await draw({ mode: 'listen', ...edge }, 42, 12, .8));
-  set('SealEdgeAsleep', ...await draw({ mode: 'sleep', ...edge, zoom: 1.1, cy: 0 }, 42));
+  // Lying down it is wider: over to the right, where the screen's edge cuts it, so the near flipper is whole.
+  set('SealEdgeAsleep', ...await draw({ mode: 'sleep', ...edge, zoom: 1.1, cy: 0, cx: -.24 }, 42));
   await browser.close();
 })();

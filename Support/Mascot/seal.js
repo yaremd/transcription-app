@@ -103,6 +103,7 @@ void main(){vec4 q=uM*vec4(aP,1.);vec3 b=deform(q.xyz);vP=aP;vW=dent(b);vN=mat3(
 precision highp float;
 in vec3 vN,vW,vP; uniform vec3 uCol,uEye; uniform float uGloss,uKind,uProg; out vec4 o;
 float seg(vec2 p,vec2 a,vec2 b){vec2 q=p-a,r=b-a;return length(q-r*clamp(dot(q,r)/dot(r,r),0.,1.));}
+float over(float edge,float x,float px){return clamp((x-edge)/px+.5,0.,1.);} // step() over one pixel
 void main(){
   vec3 N=normalize(vN),V=normalize(uEye-vW),L=normalize(vec3(-.45,.85,.65));
   if(!gl_FrontFacing)N=-N;
@@ -110,9 +111,10 @@ void main(){
   if(uKind>.5&&uKind<1.5&&vP.z>.9){ // the notepad
     float y=vP.y; float row=floor((.62-y)/.3); float ry=.62-(row+.5)*.3;
     float w=row<.5?.35:(mod(row,2.)<.5?.6:.45); float pr=clamp(uProg*4.-row,0.,1.);
-    float l=step(0.,row)*step(row,3.5)*step(abs(y-ry),row<.5?.075:.05)*step(-.68,vP.x)*step(vP.x,-.68+pr*w*2.1);
+    vec2 px=max(fwidth(vP.xy),1e-4); // printed with soft edges: beside a line of text the pad is 40 pixels wide
+    float l=step(0.,row)*step(row,3.5)*step(.001,pr)*over(abs(y-ry),row<.5?.075:.05,px.y)*over(-.68,vP.x,px.x)*over(vP.x,-.68+pr*w*2.1,px.x);
     c=mix(c,row<.5?vec3(.08,.32,.23):vec3(.62,.70,.64),l);
-    c=mix(c,vec3(.79,.31,.235),step(.80,y));
+    c=mix(c,vec3(.79,.31,.235),over(.80,y,px.y));
   }
   if(uKind>1.5&&uKind<2.5&&vP.z>0.){ // the wax, with the face pressed in
     float r=length(vP.xy); float e=min(length(vP.xy-vec2(-.27,.12))-.075,length(vP.xy-vec2(.27,.12))-.075);
@@ -170,8 +172,8 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
     this.mNose=this._mesh(40,28,d=>{const dip=.16*Math.exp(-(d[0]*d[0])/.05)*Math.max(0,d[1]);return[d[0]*(1-.62*Math.max(0,-d[1])),d[1]*(d[1]<0?1.15:.85)-dip*.5,d[2]]});
     const arc=[];for(let i=0;i<=18;i++){const a=(.12+.76*i/18)*Math.PI;arc.push([Math.cos(a),Math.sin(a)-.55,.0])}
     this.mArc=this._tube(arc,t=>.2*Math.sqrt(Math.max(.05,1-Math.pow(Math.abs(t*2-1),6))));
-    const w=[];for(let i=0;i<=12;i++){const t=i/12;w.push([t*.40,-.17*t*t+.02*t,-.16*t*t])}
-    this.mWhisk=this._tube(w,t=>.0115*(1-t*.35));
+    // clear of the fur all the way, or hairs cut the tips into dots; the lower pair is shorter
+    this.mWhisk=[1,.76].map(l=>{const w=[];for(let i=0;i<=12;i++){const t=i/12*l;w.push([t*.40,-.17*t*t+.02*t,-.07*t*t])}return this._tube(w,t=>.0115*(1-t*.35))});
     this.mBox=this._mesh(48,32,d=>{const e=.16,s=v=>Math.sign(v)*Math.pow(Math.abs(v),e);const m=Math.max(...d.map(Math.abs));return d.map(v=>v/m)});
     this.mWax=this._mesh(96,40,d=>{const a=Math.atan2(d[1],d[0]),r=Math.hypot(d[0],d[1]);const w=1+.055*Math.sin(a*9)+.03*Math.sin(a*4+1);const R=Math.pow(r,.55)*w;const l=r||1;return[d[0]/l*R,d[1]/l*R,d[2]*.17]});
     this.mPen=this._tube([[0,0,0],[0,.10,0],[0,.12,0],[0,.9,0]],t=>t<.05?.004:.048);
@@ -249,7 +251,7 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
     const VP=Seal.mul(VP0,new Float32Array([cy,0,-sy,0,0,1,0,0,sy,0,cy,0,0,s.hop,0,1]));
     const def=[s.sq,s.lean,s.pitch,s.tw];
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
-    if(o.shadow){gl.useProgram(this.sh.p);gl.depthMask(false);gl.uniformMatrix4fv(this.sh.u.uVP,false,VP0);gl.uniform3f(this.sh.u.uS,1.75-s.hop*.8,.95,.04);gl.uniform1f(this.sh.u.uA,.62-s.hop);gl.bindVertexArray(this.quad);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.depthMask(true)}
+    if(o.shadow){gl.useProgram(this.sh.p);gl.disable(gl.CULL_FACE);gl.depthMask(false);gl.uniformMatrix4fv(this.sh.u.uVP,false,VP0);gl.uniform3f(this.sh.u.uS,1.75-s.hop*.8,.95,.04);gl.uniform1f(this.sh.u.uA,.62-s.hop);gl.bindVertexArray(this.quad);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.depthMask(true)}
     const uni=(p)=>{gl.useProgram(p.p);const u=p.u;gl.uniformMatrix4fv(u.uVP,false,VP);gl.uniform4fv(u.uDef,def);gl.uniform4fv(u.uPoke,this.poke4);gl.uniform3fv(u.uEye,eye);if(u.uFlow)gl.uniform3fv(u.uFlow,s.flow);if(u.uT)gl.uniform1f(u.uT,this.t);if(u.uLevel)gl.uniform1f(u.uLevel,s.level);if(u.uPuff)gl.uniform1f(u.uPuff,s.puff)};
     const fur=(mesh,M,len,den,base,light,sh)=>{const u=this.fur.u,N=sh||o.shells;gl.uniformMatrix4fv(u.uM,false,M);gl.uniform1f(u.uLen,len);gl.uniform1f(u.uDen,den);gl.uniform1f(u.uN,N);gl.uniform3fv(u.uBase,base);gl.uniform3fv(u.uLight,light);gl.bindVertexArray(mesh.v);gl.drawElementsInstanced(gl.TRIANGLES,mesh.n,gl.UNSIGNED_INT,0,N)};
     const sm=(mesh,M,col,gloss=0,kind=0,prog=0)=>{const u=this.sm.u;gl.uniformMatrix4fv(u.uM,false,M);gl.uniform3fv(u.uCol,col);gl.uniform1f(u.uGloss,gloss);gl.uniform1f(u.uKind,kind);gl.uniform1f(u.uProg,prog);gl.bindVertexArray(mesh.v);gl.drawElements(gl.TRIANGLES,mesh.n,gl.UNSIGNED_INT,0)};
@@ -275,7 +277,7 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
       else{const e=.35+.65*open;sm(this.mBall,A(x,y,z,[.060*B,.066*e*B*fy,.05],0,k*.35,0),C.eye,1)
         if(open>.6)sm(this.mBall,A(x-.014*B+k*.008,y+.024*B,z+.046,[.014*B,.015*B,.010]),[1,1,1],0)}}
     sm(this.mNose,A(0,.470,fz+.115,[.098,.068*fy,.062]),this.o.coat==='forest'?[.03,.10,.075]:[.17,.145,.135],.12);
-    for(const k of[-1,1])for(const j of[0,1])sm(this.mWhisk,A(k*.29,.375-j*.06,fz+.11,[k*(.82-j*.10),1.35,1.15],0,0,k*(-.10-j*.34)),this.o.coat==='forest'?[.80,.92,.68]:[.36,.27,.20],.1);
+    for(const k of[-1,1])for(const j of[0,1])sm(this.mWhisk[j],A(k*.29,.375-j*.06,fz+.11,[k*(.82-j*.10),1.35,1.15],0,0,k*(-.10-j*.34)),this.o.coat==='forest'?[.80,.92,.68]:[.36,.27,.20],.1);
     if(s.pad>.02){const g=s.pad;sm(this.mBox,A(-.02,-.30,1.24,[.34*g,.36*g,.022*g],-.22,.10,.06),[.98,.99,.95],.05,1,this.prog||0)}
     if(s.wax>.02){const g=s.wax;sm(this.mWax,A(0,-.26,1.25,[.37*g,.37*g,.37*g],-.08,0,Math.sin(this.t*1.6)*.07+(1-g)*2),[.70,.16,.14],.45,2)}
     if(s.pad>.02){const T=s.fl[1],g=s.pad;sm(this.mPen,A(T[0]-.06,T[1]+.0,T[2]+.02,[g,.62*g,g],.55,0,-.55),[.98,.78,.22],.4)}
