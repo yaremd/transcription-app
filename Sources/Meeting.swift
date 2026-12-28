@@ -116,6 +116,9 @@ struct Meeting: Codable, Identifiable, Hashable {
     /// Screen captures the user took during the meeting, each read into text
     /// (see `ScreenFrame`). nil for meetings without any.
     var frames: [ScreenFrame]? = nil
+    /// The name of the file this came from, for a recording made somewhere
+    /// else (`AudioImport`). nil for everything Seal recorded itself.
+    var importedFrom: String? = nil
 
     /// The placeholder title for a meeting that hasn't been named yet. The
     /// date/time is shown separately in the UI, so the title's job is to say
@@ -303,6 +306,7 @@ extension Meeting {
         if !trimmed.isEmpty && trimmed != Meeting.defaultTitle { return title }
         let p = preview
         if !p.isEmpty { return p }
+        if let importedFrom, !importedFrom.isEmpty { return importedFrom }
         return trimmed.isEmpty ? Meeting.defaultTitle : title
     }
 

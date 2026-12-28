@@ -460,10 +460,28 @@ private struct WriteUp: View {
                 WritingLine()
             } else if let problem = jobs.problem(.notes, for: id) {
                 ProblemLine(text: problem) { jobs.write(id) }
+            } else if meeting.lines.isEmpty, meeting.importedFrom != nil {
+                HearingLine(meeting: meeting, jobs: jobs)
             } else if !meeting.hasNotes, !meeting.lines.isEmpty {
                 Button("Write the notes") { jobs.write(id) }
                     .buttonStyle(.word)
             }
+        }
+    }
+}
+
+/// Said on both halves of an imported recording until it has a transcript.
+private struct HearingLine: View {
+    let meeting: Meeting
+    @ObservedObject var jobs: MeetingJobs
+    @EnvironmentObject private var store: MeetingStore
+
+    var body: some View {
+        if jobs.isRunning(.transcript, for: meeting.id) {
+            ProgressLine(text: "Listening to the recording. A long one takes a few minutes.")
+        } else {
+            ProblemLine(text: jobs.problem(.transcript, for: meeting.id) ?? "This recording has no transcript yet.",
+                        again: store.hasAudio(for: meeting.id) ? { jobs.hear(meeting.id) } : nil)
         }
     }
 }
@@ -696,7 +714,9 @@ private struct TranscriptHalf: View {
         let moments = TranscriptMoments(items: items, start: meeting.date, duration: meeting.duration)
         VStack(alignment: .leading, spacing: 24) {
             if naming { NamesPanel(meeting: meeting, jobs: jobs) { naming = false } }
-            if items.isEmpty {
+            if items.isEmpty, meeting.importedFrom != nil {
+                HearingLine(meeting: meeting, jobs: jobs)
+            } else if items.isEmpty {
                 Text("Nothing was recorded for this one.")
                     .font(Theme.docBody)
                     .foregroundStyle(.secondary)
@@ -889,13 +909,17 @@ private struct JobNotices: View {
     private var busy: String? {
         if jobs.isRunning(.rewrite, for: id) { return "Rewriting the notes" }
         if jobs.isRunning(.followUp, for: id) { return "Drafting a follow-up" }
-        if jobs.isRunning(.transcript, for: id) { return "Listening to the recording again" }
         if store.identifyingSpeakers.contains(id) { return "Telling the voices apart" }
+        // The first time through an import, the page itself says it.
+        if jobs.isRunning(.transcript, for: id), hasTranscript { return "Listening to the recording again" }
         return nil
     }
 
+    private var hasTranscript: Bool { store.meetings.first { $0.id == id }?.lines.isEmpty == false }
+
     private var problem: (MeetingJobs.Job, String)? {
         for job in [MeetingJobs.Job.rewrite, .followUp, .transcript, .speakers, .steps] {
+            if job == .transcript, !hasTranscript { continue }
             if let text = jobs.problem(job, for: id) { return (job, text) }
         }
         return nil

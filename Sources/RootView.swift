@@ -74,6 +74,7 @@ struct RootView: View {
                 if home.narrowing.folder == old { home.narrowing.folder = new }
             }))
             .modifier(LibraryAlerts { go(.meeting($0)) })
+            .modifier(Imports(jobs: jobs) { if place == .home { go(.meeting($0)) } })
     }
 
     @ViewBuilder
@@ -161,6 +162,42 @@ struct RootView: View {
     /// When the Free/Pro line first reached the public beta (v0.17,
     /// 2026-08-11): meetings older than this mark a beta-era install.
     private static let paywallEpoch = ISO8601DateFormatter().date(from: "2026-08-11T00:00:00Z")!
+}
+
+/// Takes a recording made elsewhere, dropped anywhere but on the bar (which
+/// takes files to ask about), and opens the meeting it becomes.
+private struct Imports: ViewModifier {
+    @ObservedObject var jobs: MeetingJobs
+    let open: (UUID) -> Void
+    @EnvironmentObject private var settings: AppSettings
+    /// A file is being held over the window.
+    @State private var receiving = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if receiving {
+                    RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(Theme.accent, lineWidth: 2)
+                        .padding(6)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onDrop(of: AudioImport.droppable, isTargeted: $receiving) { providers in
+                guard settings.hasOnboarded else { return false }
+                return AudioImport.drop(providers) { jobs.importRecordings([$0], temporary: $1) }
+            }
+            .onChange(of: jobs.imported) { _, id in
+                guard let id else { return }
+                jobs.imported = nil
+                open(id)
+            }
+            .alert("“\(jobs.importProblem?.name ?? "")” couldn’t be imported",
+                   isPresented: Binding(get: { jobs.importProblem != nil }, set: { if !$0 { jobs.importProblem = nil } }),
+                   presenting: jobs.importProblem) { _ in
+                Button("OK", role: .cancel) { jobs.importProblem = nil }
+            } message: { Text($0.reason) }
+    }
 }
 
 /// Follows the recorder: to the page of a recording that was started

@@ -28,6 +28,25 @@ final class MeetingJobs: ObservableObject {
         let templateID: String?
     }
 
+    /// The file whose sound is being copied into the library right now.
+    @Published private(set) var bringing: String?
+    /// A file that couldn't be brought in. The window says so once.
+    @Published var importProblem: ImportProblem?
+    /// A recording that just became a meeting, for the window to open.
+    @Published var imported: UUID?
+
+    struct ImportProblem: Equatable {
+        let name: String
+        let reason: String
+    }
+
+    /// Imports go one after another: each takes the speech model for minutes.
+    private var copying: Task<Void, Never>?
+    private var hearing: Task<Void, Never>?
+    /// Imported meetings that were listened to since launch, so one with
+    /// nothing in it isn't listened to again on every visit.
+    private var heard: Set<UUID> = []
+
     private let store: MeetingStore
     private let settings: AppSettings
     private let vocabulary: VocabularyStore
@@ -60,7 +79,12 @@ final class MeetingJobs: ObservableObject {
     /// meeting that was only just stopped may still be waiting for its last
     /// words, and the notes wait with it.
     func attend(to id: UUID, after lastWords: Task<Void, Never>? = nil) {
-        guard !staged, let meeting = meeting(id) else { return }
+        // An import writes its own notes, once the voices are known.
+        guard !staged, let meeting = meeting(id), meeting.importedFrom == nil || !isRunning(.transcript, for: id) else { return }
+        if meeting.importedFrom != nil, meeting.lines.isEmpty, !heard.contains(id), store.hasAudio(for: id) {
+            // Seal was quit before it got to the end of this one.
+            return hear(id)
+        }
         if meeting.hasNotes || meeting.generatedNotes != nil {
             if !meeting.lines.isEmpty, !isWriting(id) { catchUp(id) }
         } else if !meeting.lines.isEmpty {
@@ -90,11 +114,12 @@ final class MeetingJobs: ObservableObject {
     /// Writes the meeting's notes from its transcript and your own lines, in
     /// the shape of a template. They appear on the page as they are written.
     /// The first time, the next steps are looked for right after.
-    func write(_ id: UUID, as templateID: String? = nil, after lastWords: Task<Void, Never>? = nil) {
-        guard !staged, let meeting = meeting(id), !meeting.lines.isEmpty, !isWriting(id) else { return }
+    @discardableResult
+    func write(_ id: UUID, as templateID: String? = nil, after lastWords: Task<Void, Never>? = nil) -> Task<Void, Never>? {
+        guard !staged, let meeting = meeting(id), !meeting.lines.isEmpty, !isWriting(id) else { return nil }
         begin(.notes, id)
         writing[id] = ""
-        Task {
+        return Task {
             await lastWords?.value
             let meeting = self.meeting(id) ?? meeting
             let firstTime = meeting.generatedNotes == nil && !meeting.hasNotes
@@ -215,6 +240,86 @@ final class MeetingJobs: ObservableObject {
         problems[id]?[.followUp] = nil
     }
 
+    // MARK: - Recordings from elsewhere
+
+    /// Makes a meeting of each file: its sound is copied into the library, and
+    /// from there it goes the way of any other meeting, transcript, voices,
+    /// notes and all. `temporary` files are ours to remove afterwards.
+    func importRecordings(_ files: [URL], temporary: Bool = false) {
+        guard !staged else { return }
+        let previous = copying
+        copying = Task {
+            await previous?.value
+            for file in files {
+                await bringIn(file)
+                if temporary { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            }
+        }
+    }
+
+    private func bringIn(_ file: URL) async {
+        let name = file.deletingPathExtension().lastPathComponent
+        guard AudioImport.isRecording(file) else {
+            importProblem = ImportProblem(name: name, reason: "Seal can import audio and video recordings.")
+            return
+        }
+        bringing = name
+        defer { bringing = nil }
+        let id = UUID()
+        do {
+            // One stream with everybody in it is what the far side of a call
+            // is too, so that is where it goes.
+            let copy = try await AudioImport.copySound(of: file, to: store.audioURL(for: id, stream: "system"))
+            let language = SealAppDelegate.monitor?.language ?? .auto
+            var meeting = Meeting(id: id, title: AudioImport.givenName(file) ?? Meeting.defaultTitle,
+                                  date: copy.recordedAt, duration: copy.duration, language: language.rawValue,
+                                  lines: [], notes: "")
+            meeting.importedFrom = name
+            store.save(meeting)
+            imported = id
+            hear(id)
+        } catch {
+            store.deleteAudio(for: id)
+            importProblem = ImportProblem(name: name, reason: error.localizedDescription)
+        }
+    }
+
+    /// Makes the first transcript of an imported recording, then its notes.
+    func hear(_ id: UUID) {
+        guard !staged, !isRunning(.transcript, for: id) else { return }
+        heard.insert(id)
+        begin(.transcript, id)
+        let previous = hearing
+        hearing = Task {
+            await previous?.value
+            // A meeting being recorded needs the speech model more.
+            while SealAppDelegate.monitor?.isRunning == true { try? await Task.sleep(nanoseconds: 2_000_000_000) }
+            guard let meeting = self.meeting(id) else { return end(.transcript, id) }
+            do {
+                let lines = try await TranscriptPolisher().polish(
+                    meeting: meeting, micURL: nil, systemURL: store.existingAudioURLs(for: id).system,
+                    vocabulary: vocabulary.terms, models: TranscriptionSpeed.saved.modelCandidates)
+                guard self.meeting(id) != nil else { return end(.transcript, id) }   // deleted meanwhile
+                store.update(id) { $0.lines = lines }
+            } catch {
+                return end(.transcript, id, problem: error.localizedDescription)
+            }
+            if entitlements.allows(.speakerSplit) { _ = await SpeakerLabeler.identify(meetingID: id, store: store) }
+            joinTurns(id)
+            end(.transcript, id)
+            if !settings.keepAudio {
+                store.deleteAudio(for: id)
+                store.audioDidChange()
+            }
+            await write(id)?.value
+        }
+    }
+
+    private func joinTurns(_ id: UUID) {
+        guard meeting(id)?.importedFrom != nil else { return }
+        store.update(id) { $0.lines = Meeting.joiningTurns($0.lines) }
+    }
+
     // MARK: - The transcript
 
     /// Listens to the saved audio again with the accurate model and replaces
@@ -236,6 +341,7 @@ final class MeetingJobs: ObservableObject {
                 end(.transcript, id)
                 // The new lines have no voices yet.
                 _ = await SpeakerLabeler.identify(meetingID: id, store: store)
+                joinTurns(id)
             } catch {
                 end(.transcript, id, problem: error.localizedDescription)
             }

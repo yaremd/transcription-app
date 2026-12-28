@@ -19,10 +19,13 @@ actor TranscriptPolisher {
     /// Transcribes both saved streams and interleaves them chronologically.
     /// `meeting.date` anchors segment times to wall-clock so note links keep
     /// working after the replacement.
-    func polish(meeting: Meeting, micURL: URL?, systemURL: URL?, vocabulary: [String]) async throws -> [StoredLine] {
+    /// `models` is for a first transcript of a recording made elsewhere, which
+    /// is made with the model chosen in Settings rather than the slow one.
+    func polish(meeting: Meeting, micURL: URL?, systemURL: URL?, vocabulary: [String],
+                models: [String]? = nil) async throws -> [StoredLine] {
         var pipe: WhisperKit?
         var lastError: Error?
-        for name in Self.modelCandidates {
+        for name in models ?? Self.modelCandidates {
             do {
                 pipe = try await WhisperKit(WhisperModelStore.config(model: name, prewarm: true))
                 break
@@ -31,7 +34,7 @@ actor TranscriptPolisher {
             }
         }
         guard let pipe else {
-            throw PolishError(message: "Couldn't load the accurate model. \(lastError?.localizedDescription ?? "")")
+            throw PolishError(message: "Couldn't load the speech model. \(lastError?.localizedDescription ?? "")")
         }
 
         var options = DecodingOptions()
@@ -61,16 +64,21 @@ actor TranscriptPolisher {
         // allowed list's order, which is a guess.
         let scriptFallback = Self.scriptMajorityLanguage(of: meeting.lines, allowed: allowed)
 
+        // A recording of a room has everybody in one stream, answering each
+        // other without a pause. Its sentences are kept apart until the voices
+        // are known (`Meeting.joiningTurns`).
+        let gap = meeting.importedFrom == nil ? 1.2 : -.infinity
+
         var utterances: [(speaker: String, start: Double, text: String)] = []
         if let micURL, let audio = Self.loadAudio(micURL) {
             utterances += try await transcribeStream(pipe: pipe, audio: audio, speaker: "You",
                                                      options: options, allowed: allowed,
-                                                     fallback: scriptFallback, ruSuppress: ruSuppress)
+                                                     fallback: scriptFallback, ruSuppress: ruSuppress, gap: gap)
         }
         if let systemURL, let audio = Self.loadAudio(systemURL) {
             utterances += try await transcribeStream(pipe: pipe, audio: audio, speaker: "Others",
                                                      options: options, allowed: allowed,
-                                                     fallback: scriptFallback, ruSuppress: ruSuppress)
+                                                     fallback: scriptFallback, ruSuppress: ruSuppress, gap: gap)
         }
         guard !utterances.isEmpty else {
             throw PolishError(message: "The saved audio contained nothing transcribable.")
@@ -118,7 +126,7 @@ actor TranscriptPolisher {
     }
 
     /// One stream, full length. Whisper's sentence-ish segments are merged
-    /// into utterances wherever the gap between them stays under ~1.2 s.
+    /// into utterances wherever the gap between them stays under `gap`.
     /// In auto mode the stream's language is decided here — detected once on
     /// the stream's opening, clamped to the allowed set — so the two sides of
     /// a call can be different languages, but neither can drift off into one
@@ -126,7 +134,7 @@ actor TranscriptPolisher {
     private func transcribeStream(pipe: WhisperKit, audio: [Float], speaker: String,
                                   options: DecodingOptions, allowed: [String],
                                   fallback: String?,
-                                  ruSuppress: [Int]) async throws -> [(String, Double, String)] {
+                                  ruSuppress: [Int], gap: Double) async throws -> [(String, Double, String)] {
         guard audio.count >= 1600 else { return [] }
         var options = options
         if options.language == nil {
@@ -158,7 +166,7 @@ actor TranscriptPolisher {
             guard SegmentQuality.rejection(segment) == nil else { continue }
             let piece = SegmentQuality.stripped(segment.text)
             guard !piece.isEmpty else { continue }
-            if Double(segment.start) - lastEnd > 1.2, !text.isEmpty {
+            if Double(segment.start) - lastEnd > gap, !text.isEmpty {
                 merged.append((speaker, start, text))
                 text = ""
             }
