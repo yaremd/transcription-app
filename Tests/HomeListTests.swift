@@ -66,7 +66,7 @@ final class HomeListTests: XCTestCase {
     }
 
     func testTheInviteListLeavesYouOutAndReadsAddresses() {
-        let invited = meeting(invited: ["Dmytro Yaremchuk", "dana.reyes@northwind.com", "Marcus", "marcus"])
+        let invited = meeting(invited: ["Dmytro Koval", "dana.reyes@northwind.com", "Marcus", "marcus"])
         XCTAssertEqual(HomeList.people(in: invited, userName: "Dmytro"), ["Dana Reyes", "Marcus"])
         // Declining the suggested names is not a name.
         XCTAssertEqual(HomeList.people(in: meeting(names: [:], invited: ["Ana"])), ["Ana"])
@@ -160,7 +160,7 @@ final class HomeListTests: XCTestCase {
     }
 
     func testYourOwnStepsAreYours() {
-        for text in ["Send the deck", "You: send the deck", "Me: send the deck", "Dmytro: send the deck", "Dmytro Yaremchuk: send the deck"] {
+        for text in ["Send the deck", "You: send the deck", "Me: send the deck", "Dmytro: send the deck", "Dmytro Koval: send the deck"] {
             XCTAssertNil(step(text).owner, text)
             XCTAssertEqual(step(text).text, "Send the deck", text)
         }

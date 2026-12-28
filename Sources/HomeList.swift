@@ -123,7 +123,7 @@ enum HomeList {
     }
 
     /// Whether a name is the person whose Mac this is. "Dmytro" in Settings
-    /// is "Dmytro Yaremchuk" in the calendar, and the other way round.
+    /// is "Dmytro Koval" in the calendar, and the other way round.
     static func isUser(_ name: String, userName: String) -> Bool {
         let user = trimmed(userName).lowercased(), name = trimmed(name).lowercased()
         guard !user.isEmpty, !name.isEmpty else { return false }
