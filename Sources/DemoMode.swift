@@ -42,7 +42,7 @@ enum DemoMode {
         #if SEAL_TRIAL
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        let url = base.appendingPathComponent("Seal to try", isDirectory: true)
+        let url = base.appendingPathComponent("Seal Simple", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         // For the same reason as below: the key is new every time.
         try? FileManager.default.removeItem(at: url.appendingPathComponent("entitlement.json"))

@@ -932,7 +932,8 @@ private struct FollowUpCard: View {
                 }
             }
             Button(copied ? "Copied" : "Copy") {
-                copyToPasteboard(text)
+                // An email shows asterisks as asterisks.
+                copyToPasteboard(NotesLine.printed(text))
                 copied = true
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 1_600_000_000)

@@ -234,20 +234,36 @@ final class NotesGenerator {
     }
 
     /// Drafts a ready-to-send follow-up message from the meeting.
-    func draftFollowUp(transcript: String, notes: String, languageHint: String, backend: NotesBackend) async throws -> String {
+    func draftFollowUp(transcript: String, notes: String, sender: String, languageHint: String,
+                       backend: NotesBackend) async throws -> String {
         let language = Self.writeLanguage(hint: languageHint, transcript: transcript)
+        let sender = sender.trimmingCharacters(in: .whitespacesAndNewlines)
         let system = """
-        You draft a concise, professional follow-up email after a meeting, based only on the \
-        transcript (and notes if given). Include: a short greeting, a one-line recap, the key \
-        decisions, and clear next steps / action items (with owners if the transcript names them), \
-        then a brief sign-off. Make it ready to send — avoid placeholder brackets like [Name] unless \
-        the transcript genuinely doesn't provide the detail. \(languageRule(language))
+        Write the short, friendly follow-up email that the app's user sends to the others after this \
+        meeting, based only on the transcript (and notes if given). \
+        The user's lines are labeled "You". Write as them, in the first person: "I'll send the summary", \
+        never their own name followed by "will". \
+        Give it a subject line, a greeting to the others by name, what was decided, who does what next, \
+        and a sign-off \(sender.isEmpty ? "without a name, because the user's isn't known" : "as \(sender)"). \
+        Leave out anything nobody said or took on. It must be ready to send, so never write a \
+        placeholder in brackets. \
+        Plain text: short paragraphs, "- " before the items of a list, no Markdown, no headings, no bold. \
+        \(languageRule(language))
         """
         var user = "TRANSCRIPT:\n\(transcript)"
         if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             user += "\n\nNOTES:\n\(notes)"
         }
-        return try await dispatch(system: system, user: user, backend: backend)
+        return Self.withoutBlanks(try await dispatch(system: system, user: user, backend: backend))
+    }
+
+    /// Without the lines that are nothing but a blank to fill in ("[Your
+    /// Name]"), which a small model leaves however firmly it is told not to.
+    static func withoutBlanks(_ email: String) -> String {
+        email.components(separatedBy: "\n")
+            .filter { $0.range(of: #"^\s*\[[^\[\]]+\][.,]?\s*$"#, options: .regularExpression) == nil }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Extracts concrete action items from the meeting as a list of strings.

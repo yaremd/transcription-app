@@ -85,4 +85,15 @@ final class SharingTests: XCTestCase {
         XCTAssertEqual(NotesLine("### Next steps").printed, "Next steps")
         XCTAssertEqual(NotesLine("It goes on.").printed, "It goes on.")
     }
+
+    func testAFollowUpHasNoBlanksToFillIn() {
+        XCTAssertEqual(NotesGenerator.withoutBlanks("Hi Priya,\n\n- [draft] goes to legal\n\nBest,\n[Your Name]\n"),
+                       "Hi Priya,\n\n- [draft] goes to legal\n\nBest,")
+    }
+
+    /// The follow-up is copied into an email, where asterisks stay asterisks.
+    func testAnEmailHasNoMarksInIt() {
+        XCTAssertEqual(NotesLine.printed("Subject: Pilot\n\nHi Dana,\n\n**Decided:**\n- Ship on *Friday*\n\nBest,\nAlex"),
+                       "Subject: Pilot\n\nHi Dana,\n\nDecided:\n•  Ship on Friday\n\nBest,\nAlex")
+    }
 }

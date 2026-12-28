@@ -156,6 +156,11 @@ extension NotesLine {
             return indent + "•  " + words
         }
     }
+
+    /// A whole text the same way, for where its marks would only show.
+    static func printed(_ text: String) -> String {
+        text.components(separatedBy: "\n").map { NotesLine($0).printed }.joined(separator: "\n")
+    }
 }
 
 /// The notes' few kinds of line as HTML, which is what mail, documents and

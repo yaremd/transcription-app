@@ -1,11 +1,11 @@
 #!/bin/zsh
-# Makes "Seal to try.app" from what is checked out: an optimized build with a
+# Makes "Seal Simple.app" from what is checked out: an optimized build with a
 # bundle id, settings and a library of its own (see DemoMode), so it can be open
 # next to the installed Seal without reaching its meetings or its keychain.
 #
 #   scripts/trial.sh <folder to put it in>
 #
-# Its library is ~/Library/Application Support/Seal to try. To be rid of it,
+# Its library is ~/Library/Application Support/Seal Simple. To be rid of it,
 # throw that folder and the app away.
 #
 # DERIVED (build folder) and PACKAGES (checked-out packages) can be set to reuse
@@ -37,14 +37,14 @@ nice -n 5 xcodebuild -project LocalScribe.xcodeproj -scheme LocalScribe -configu
   build > $derived/trial.log 2>&1 || true
 grep -q "BUILD SUCCEEDED" $derived/trial.log || { grep "error:" $derived/trial.log | sort -u | head; echo "It didn't build: $derived/trial.log"; exit 1; }
 
-app="$out/Seal to try.app"
+app="$out/Seal Simple.app"
 mkdir -p "$out" && rm -rf "$app" && ditto $derived/Build/Products/Release/Seal.app "$app"
 if [ -n "$shaders" ]; then mkdir -p "$app/${inside:h}" && cp $shaders "$app/$inside"; fi
-for pair in "CFBundleIdentifier $id" "CFBundleName Seal to try"; do
+for pair in "CFBundleIdentifier $id" "CFBundleName Seal Simple"; do
   /usr/libexec/PlistBuddy -c "Set :${pair%% *} ${pair#* }" "$app/Contents/Info.plist"
 done
-/usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Seal to try" "$app/Contents/Info.plist" 2>/dev/null \
-  || /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Seal to try" "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Seal Simple" "$app/Contents/Info.plist" 2>/dev/null \
+  || /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Seal Simple" "$app/Contents/Info.plist"
 
 # Signed inside out, the way macOS checks it, so its permissions stay with it.
 who=$(security find-identity -v -p codesigning | grep "Developer ID Application.*$team" | head -1 | awk '{print $2}')

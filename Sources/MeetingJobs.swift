@@ -196,10 +196,11 @@ final class MeetingJobs: ObservableObject {
         guard !staged, let meeting = meeting(id), !meeting.lines.isEmpty, !isRunning(.followUp, for: id) else { return }
         begin(.followUp, id)
         let transcript = meeting.aiTranscript(userName: settings.userName)
+        let sender = meeting.speakerNames?["You"] ?? settings.userName
         let hint = hint(for: meeting), backend = settings.notesBackend
         Task {
             do {
-                followUps[id] = try await generator.draftFollowUp(transcript: transcript, notes: meeting.notes,
+                followUps[id] = try await generator.draftFollowUp(transcript: transcript, notes: meeting.notes, sender: sender,
                                                                   languageHint: hint, backend: backend)
                 end(.followUp, id)
             } catch {
