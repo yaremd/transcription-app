@@ -279,7 +279,8 @@ final class NotesGenerator {
     /// Extracts concrete action items from the meeting as a list of strings.
     func extractActionItems(transcript: String, notes: String, languageHint: String, backend: NotesBackend) async throws -> [String] {
         let language = Self.writeLanguage(hint: languageHint, transcript: transcript)
-        let system = stepsPrompt(language: language)
+        let youSpeak = transcript.hasPrefix("You: ") || transcript.contains("\nYou: ")
+        let system = stepsPrompt(language: language, youSpeak: youSpeak)
         var user = "TRANSCRIPT:\n\(transcript)"
         if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             user += "\n\nNOTES:\n\(notes)"
@@ -289,16 +290,18 @@ final class NotesGenerator {
 
     /// In words only, like `followUpPrompt`: an example of a step came back
     /// as a step, in meetings where nobody had said anything of the kind.
-    func stepsPrompt(language: String) -> String {
-        """
+    /// Where no line is the user's, as in a recording made elsewhere, it says
+    /// nothing of "You" either: somebody else's task came back as theirs.
+    func stepsPrompt(language: String, youSpeak: Bool = true) -> String {
+        let you = "Write \"You\" for the app's user, whose lines are labeled \"You\", even when their name is known. For anyone else use"
+        return """
         List the tasks that are left to do after this meeting: what somebody in the transcript said they \
         will do, or was asked to do. A decision, an opinion, or something already done is not a task. \
         When somebody is asked and says yes, the task belongs to the one who said yes. \
         Output ONLY the tasks, each one once, one per line, with no numbering, bullets, or extra commentary. \
         Begin each line with who will do it, then a colon, then the task in a few words of your own, \
         starting with a verb. \
-        Write "You" for the app's user, whose lines are labeled "You", even when their name is known. \
-        For anyone else use the name the transcript has for them. \
+        \(youSpeak ? you : "Use") the name the transcript has for them. \
         If nobody took the task on, write it without a name. If there are no tasks, output exactly: NONE. \
         \(languageRule(language))
         """
@@ -404,7 +407,7 @@ final class NotesGenerator {
 
         var system = """
         You are a meeting-notes assistant. You will receive a transcript of a spoken conversation. \
-        Lines labeled "You" were spoken by the person these notes are for; lines labeled "Others" are the other participants. Far-side lines may instead carry a voice label — "S1", "S2", … — each of which is one distinct participant; the PARTICIPANTS header, when present, gives their real names. \
+        Lines labeled "You" were spoken by the person these notes are for; lines labeled "Others" are the other participants. Far-side lines may instead carry a voice label — "S1", "S2", … or "Speaker 1", "Speaker 2", … — each of which is one distinct participant; the PARTICIPANTS header, when present, gives their real names. \
         Lines labeled "On screen" are text Seal read from that person's screen at that moment — a shared slide or document; use them as context for what was discussed, never as something anyone said. \
         Write these as that person's own meeting notes: call people by the names the PARTICIPANTS header gives. Where "You" has no name, write impersonally ("Discussed…", "Agreed to…") or in the first person — never as "the user" or "the speaker".
         """

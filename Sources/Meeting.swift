@@ -182,7 +182,9 @@ extension Meeting {
     /// Transcript text for AI prompts: You/Others keep their baked-in
     /// semantics, far-side lines are labeled by voice (S1, S2, …) when it is
     /// known, and a participants header maps every label to a real name the
-    /// user (or the name suggester) has provided.
+    /// user (or the name suggester) has provided. A voice nobody has named
+    /// goes by what the page calls it ("Speaker 2"), since that is also what
+    /// the notes will call them.
     var aiTranscript: String { aiTranscript(userName: nil) }
 
     /// `aiTranscript` with the app's user named: when the meeting has no
@@ -190,8 +192,12 @@ extension Meeting {
     /// carries it, so the notes can say "Dmytro will…" instead of talking
     /// about "the user".
     func aiTranscript(userName: String?) -> String {
+        let named = Set((speakerNames ?? [:]).filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }.keys)
         let body = Self.interleaved(
-            speech: lines.map { (at: $0.at, text: "\($0.voice ?? $0.speaker): \($0.text)") },
+            speech: lines.map { line in
+                let label = line.voice.map { named.contains($0) ? $0 : displayLabel(for: line) } ?? line.speaker
+                return (at: line.at, text: "\(label): \(line.text)")
+            },
             frames: frames ?? []
         ).joined(separator: "\n")
         var header: [String] = []
@@ -265,11 +271,14 @@ extension Meeting {
     /// The "PARTICIPANTS: You = Dmytro; S1 = Daniel" header the prompts carry —
     /// every label the user (or the name suggester) has put a name to, plus
     /// the user's own name from Settings when the meeting has none for "You".
+    /// Only where some line is theirs, though: told of a "You" who never
+    /// speaks, as in a recording made elsewhere, the model gives that name to
+    /// one of the voices, and the voice's tasks with it.
     /// nil when nobody is named.
     func aiParticipants(userName: String?) -> String? {
         var names = (speakerNames ?? [:])
             .filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
-        if names["You"] == nil,
+        if names["You"] == nil, lines.contains(where: { $0.speaker == "You" }),
            let userName = userName?.trimmingCharacters(in: .whitespaces), !userName.isEmpty {
             names["You"] = userName
         }
