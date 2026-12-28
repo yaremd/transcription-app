@@ -44,7 +44,7 @@
       "name": "Privacy — What Seal sends, and what it never sends",
       "description": "A full account of Seal's network behaviour: meeting content never leaves the Mac; the app contacts the network only for update checks and first-run model downloads.",
       "datePublished": "2026-08-13",
-      "dateModified": "2026-08-13",
+      "dateModified": "2026-12-28",
       "inLanguage": "en",
       "publisher": {
         "@type": "Organization",
@@ -78,7 +78,7 @@
           "name": "What network connections does Seal make?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Two, neither of which carries meeting content: a check for app updates against the public appcast on sealformac.com, and a one-time download of the speech and language models from Hugging Face on first run. A third exists only if you deliberately turn on cloud notes with your own API key, in which case transcript text — never audio — is sent to that provider. A licence key from Seal's paid era, if you enter one, is checked once against Freemius."
+            "text": "Two, neither of which carries meeting content: a check for app updates against the public appcast on sealformac.com, and a one-time download of each speech and language model from Hugging Face. A third exists only if you deliberately turn on cloud notes with your own API key, in which case transcript text — never audio — is sent to that provider. A licence key from Seal's paid era, if you enter one, is checked once against Freemius."
           }
         },
         {
@@ -134,7 +134,7 @@
     <div class="page-hero">
       <h1>What Seal sends, and what it <span class="hl">never</span> sends</h1>
       <p class="sub">Most privacy pages are written to reassure. This one is written to be checked — every connection the app makes is listed below, including the boring ones.</p>
-      <p class="meta">Applies to Seal 1.6 for macOS. Last updated 13 November 2026.</p>
+      <p class="meta">Applies to Seal 1.7 for macOS. Last updated 28 December 2026.</p>
     </div>
 
     <div class="prose">
@@ -152,7 +152,7 @@
 
       <div class="cmp-scroll">
         <table class="cmp" style="--col-a: 'What is sent'; --col-b: 'When, and how to stop it'">
-          <caption>Seal's complete outbound network behaviour, as of version 1.5.</caption>
+          <caption>Seal's complete outbound network behaviour, as of version 1.7.</caption>
           <thead>
             <tr>
               <th scope="col" aria-label="Connection"></th>
@@ -164,12 +164,12 @@
             <tr>
               <th scope="row">Update check</th>
               <td class="sealcol">Nothing about you — it fetches a public XML file listing versions</td>
-              <td>Periodically. Turn off automatic update checks in Settings.</td>
+              <td>About once a day. There is no switch for it in Settings yet; <code>defaults write com.yarem.Seal SUEnableAutomaticChecks -bool false</code> in Terminal stops it.</td>
             </tr>
             <tr>
               <th scope="row">Model download</th>
               <td class="sealcol">A request to Hugging Face for the speech and language model weights</td>
-              <td>Once, on first run. Nothing is uploaded; after this the app is fully offline-capable.</td>
+              <td>Once each: speech and notes on first run, a small model that tells voices apart after your first call, and a larger speech model only if you use Improve the transcript. Nothing is uploaded, and Seal works offline with the models it has.</td>
             </tr>
             <tr>
               <th scope="row">Licence activation</th>
@@ -232,7 +232,7 @@
         </details>
         <details>
           <summary>What network connections does Seal make?</summary>
-          <p>Two, neither of which carries meeting content: a check for app updates against the public appcast on sealformac.com, and a one-time download of the speech and language models from Hugging Face on first run. A third exists only if you deliberately turn on cloud notes with your own API key, in which case transcript text — never audio — is sent to that provider. A licence key from Seal's paid era, if you enter one, is checked once against Freemius.</p>
+          <p>Two, neither of which carries meeting content: a check for app updates against the public appcast on sealformac.com, and a one-time download of each speech and language model from Hugging Face. A third exists only if you deliberately turn on cloud notes with your own API key, in which case transcript text — never audio — is sent to that provider. A licence key from Seal's paid era, if you enter one, is checked once against Freemius.</p>
         </details>
         <details>
           <summary>Can I use Seal completely offline?</summary>

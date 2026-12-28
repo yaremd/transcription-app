@@ -7,11 +7,11 @@ notes — entirely on your Mac. No bot joins the call, nothing goes to a cloud,
 and there is no account. It works with the Wi-Fi off.
 
 - **Live, on-device transcription** with Whisper large-v3 turbo, in English and Ukrainian
-- **AI meeting notes on your Mac** — summary, decisions, next steps and action items, written by a local model (Qwen 2.5 on MLX)
+- **AI meeting notes on your Mac** — summary, decisions and next steps, written by a local model (Qwen 2.5 on MLX)
 - **No meeting bot** — Seal listens from your own Mac, so it works with Zoom, Google Meet, Teams and other call apps
 - **Speaker separation** — the notes say who said what
 - **Ask the meeting** — questions answered from the transcript, during the call or months later
-- **Your files** — export to Markdown, PDF, Word, SRT or VTT; search every meeting by meaning
+- **Your files** — export to Markdown, PDF, Word, SRT or VTT; search every word of every meeting
 - **Free** — every feature, no subscription, no meeting limits
 
 Requires macOS 14 or later; on-device notes need an Apple-silicon Mac. The

@@ -13,6 +13,46 @@
          `gh api repos/yaremd/transcription-app/pages/builds/latest`. A commit
          touching this directory queues a fresh one. -->
     <item>
+      <title>Version 1.7</title>
+      <sparkle:version>33</sparkle:version>
+      <sparkle:shortVersionString>1.7</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <pubDate>Mon, 28 Dec 2026 20:56:02 +0000</pubDate>
+      <description><![CDATA[
+        <h3>Seal 1.7</h3>
+        <h3>One list, one page, one green button</h3>
+        <p>Seal is much simpler now. It opens on one list: your meetings,
+        newest first, with today's calendar above them if you like. Search
+        and your to-do list are on the same page. A meeting is one page: its
+        name, your own lines, the notes and the next steps, with the
+        transcript one click away. While you record, it is that same page,
+        with the time and Stop at the bottom. And there is one green button:
+        Record.</p>
+        <p>Nothing was taken away. Folders, tags, templates, exports, Ask,
+        slides and stars are all still there, out of the way until you need
+        them. Your meetings and settings stay as they are.</p>
+        <h3>A meeting is harder to lose</h3>
+        <p>Seal saves a meeting while you record it. If Seal or your Mac stops
+        in the middle, the meeting is back the next time you open Seal.
+        Quitting during a recording asks first, and your Mac no longer goes to
+        sleep by itself while Seal is recording.</p>
+        <p>macOS could also stop handing over the call's sound halfway through
+        a meeting, and the other side went missing without a word. Seal
+        notices that now, reconnects, and tells you.</p>
+        <h3>Also new</h3>
+        <p>The calendar works: earlier versions could never ask macOS for it.
+        Follow-up emails are written as you, ready to send. And Help → Report
+        a problem… is there for when something goes wrong, even before your
+        first recording.</p>
+        <p>Seal will also ask you, once, how it is working for you. Your answer
+        is an email that you read, change and send yourself.</p>
+      ]]></description>
+      <enclosure
+        url="https://github.com/yaremd/transcription-app/releases/download/v1.7/Seal.dmg"
+        sparkle:edSignature="mgFJfS0yrfJLJ9mVTPBTvCVOLWP68d0EJzV4XfZg6l9Qz2kPFRmML5tzbBJpE0VD+itcbxTYXS81IfSHYxE+BQ==" length="20834103"
+        type="application/octet-stream" />
+    </item>
+    <item>
       <title>Version 1.6</title>
       <sparkle:version>31</sparkle:version>
       <sparkle:shortVersionString>1.6</sparkle:shortVersionString>
