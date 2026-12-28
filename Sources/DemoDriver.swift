@@ -1,0 +1,210 @@
+#if DEBUG
+import AppKit
+
+/// Works an isolated demo run (see `DemoMode`) from a list of steps, so a
+/// screen can be tried and photographed on a Mac somebody else is using. The
+/// events go straight to this app's own window, which may be off the screen;
+/// the pointer and the keyboard are never touched. `SEAL_DEMO_STEPS` is a
+/// file with one step to a line.
+@MainActor
+enum DemoDriver {
+    static func start() {
+        guard DemoMode.isActive, let path = ProcessInfo.processInfo.environment["SEAL_DEMO_STEPS"],
+              let script = try? String(contentsOfFile: path, encoding: .utf8) else { return }
+        if let url = DemoMode.container?.appendingPathComponent("pid") {
+            try? "\(ProcessInfo.processInfo.processIdentifier)".write(to: url, atomically: true, encoding: .utf8)
+        }
+        Task { @MainActor in
+            await waitForWindow()
+            for line in script.components(separatedBy: .newlines) {
+                let line = line.trimmingCharacters(in: .whitespaces)
+                if line.isEmpty || line.hasPrefix("#") { continue }
+                await step(line)
+            }
+            say("done")
+        }
+    }
+
+    private static var window: NSWindow? { NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) } }
+
+    private static func waitForWindow() async {
+        for _ in 0..<100 where window == nil { await pause(0.05) }
+    }
+
+    private static func pause(_ seconds: Double) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    /// One line in `<container>/steps.log`.
+    private static func say(_ text: String) {
+        guard let url = DemoMode.container?.appendingPathComponent("steps.log") else { return }
+        let line = Data((text + "\n").utf8)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: line)
+            try? handle.close()
+        } else {
+            try? line.write(to: url)
+        }
+    }
+
+    private static func step(_ line: String) async {
+        let words = line.split(separator: " ").map(String.init)
+        let numbers = words.dropFirst().compactMap(Double.init)
+        let rest = line.split(separator: " ", maxSplits: 1).last.map(String.init) ?? ""
+        switch words[0] {
+        case "wait": await pause(numbers.first ?? 0.5)
+        case "away":
+            // Off every screen: nobody sees it, and it draws all the same.
+            guard let window else { return }
+            let left = NSScreen.screens.map(\.frame.minX).min() ?? 0
+            let size = numbers.count == 2 ? NSSize(width: numbers[0], height: numbers[1]) : window.frame.size
+            window.setFrame(NSRect(x: left - size.width - 200, y: 100, width: size.width, height: size.height),
+                            display: true, animate: false)
+            // Draws as the window in front, without being it.
+            window.becomeMain()
+            window.becomeKey()
+            await pause(0.2)
+        case "click", "rclick":
+            guard numbers.count >= 2 else { return }
+            let right = words[0] == "rclick"
+            let count = numbers.count > 2 ? Int(numbers[2]) : 1
+            for click in 1...max(1, count) {
+                mouse(right ? .rightMouseDown : .leftMouseDown, numbers[0], numbers[1], clicks: click)
+                mouse(right ? .rightMouseUp : .leftMouseUp, numbers[0], numbers[1], clicks: click)
+            }
+            await pause(0.35)
+        case "drag":
+            guard numbers.count >= 4 else { return }
+            mouse(.leftMouseDown, numbers[0], numbers[1])
+            for part in stride(from: 0.2, through: 1, by: 0.2) {
+                mouse(.leftMouseDragged, numbers[0] + (numbers[2] - numbers[0]) * part, numbers[1] + (numbers[3] - numbers[1]) * part)
+            }
+            mouse(.leftMouseUp, numbers[2], numbers[3])
+            await pause(0.35)
+        case "hover":
+            guard numbers.count >= 2 else { return }
+            mouse(.mouseMoved, numbers[0], numbers[1])
+            await pause(0.3)
+        case "scroll":
+            guard let window, let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                               wheel1: Int32(-(numbers.first ?? 0)), wheel2: 0, wheel3: 0),
+                  let event = NSEvent(cgEvent: cg) else { return }
+            scrollView(in: window.contentView)?.scrollWheel(with: event)
+            await pause(0.4)
+        case "type":
+            for character in rest.replacingOccurrences(of: "\\n", with: "\r") {
+                key(String(character))
+                await pause(0.012)
+            }
+            await pause(0.2)
+        case "key":
+            for name in words.dropFirst() {
+                press(name)
+                await pause(0.08)
+            }
+            await pause(0.2)
+        case "print":
+            say(describe(rest))
+        case "shot":
+            guard let window, let url = DemoMode.container?.appendingPathComponent("shot-wanted") else { return }
+            NSApp.windows.forEach { $0.displayIfNeeded() }
+            await pause(0.15)
+            try? "\(window.windowNumber) \(rest)".write(to: url, atomically: true, encoding: .utf8)
+            for _ in 0..<200 where FileManager.default.fileExists(atPath: url.path) { await pause(0.05) }
+        case "windows":
+            say(NSApp.windows.map { "\($0.windowNumber) \(type(of: $0)) \($0.frame) visible=\($0.isVisible) key=\($0.isKeyWindow)" }
+                .joined(separator: "\n"))
+        case "menu": openMenu(rest)
+        default: say("? \(line)")
+        }
+        say("· \(line)")
+    }
+
+    // MARK: Events
+
+    private static var number = 0
+
+    private static func mouse(_ type: NSEvent.EventType, _ x: Double, _ y: Double, clicks: Int = 1) {
+        guard let window else { return }
+        number += 1
+        guard let event = NSEvent.mouseEvent(
+            with: type, location: NSPoint(x: x, y: window.frame.height - y), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: number, clickCount: clicks, pressure: type == .leftMouseDown ? 1 : 0) else { return }
+        NSApp.postEvent(event, atStart: false)
+    }
+
+    private static let codes: [String: (UInt16, String)] = [
+        "return": (36, "\r"), "tab": (48, "\t"), "delete": (51, "\u{7F}"), "escape": (53, "\u{1B}"),
+        "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"),
+        "home": (115, "\u{F729}"), "end": (119, "\u{F72B}"),
+        "space": (49, " "),
+    ]
+
+    /// "return", "cmd+a", "shift+tab".
+    private static func press(_ name: String) {
+        var parts = name.split(separator: "+").map(String.init)
+        guard let last = parts.popLast() else { return }
+        var flags: NSEvent.ModifierFlags = []
+        if parts.contains("cmd") { flags.insert(.command) }
+        if parts.contains("shift") { flags.insert(.shift) }
+        if parts.contains("alt") { flags.insert(.option) }
+        if parts.contains("ctrl") { flags.insert(.control) }
+        if let (code, text) = codes[last] { key(last == "tab" && flags.contains(.shift) ? "\u{19}" : text, code: code, flags: flags) } else { key(last, flags: flags) }
+    }
+
+    private static func key(_ text: String, code: UInt16 = 0, flags: NSEvent.ModifierFlags = []) {
+        guard let window else { return }
+        let code = text == "\r" ? 36 : code
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text,
+                isARepeat: false, keyCode: code) else { continue }
+            if type == .keyDown, flags.contains(.command) {
+                if window.performKeyEquivalent(with: event) || NSApp.mainMenu?.performKeyEquivalent(with: event) == true { continue }
+            }
+            window.sendEvent(event)
+        }
+    }
+
+    private static func scrollView(in view: NSView?) -> NSScrollView? {
+        guard let view else { return nil }
+        if let scroll = view as? NSScrollView, scroll.frame.height > 200 { return scroll }
+        for child in view.subviews { if let found = scrollView(in: child) { return found } }
+        return nil
+    }
+
+    /// Opens the toolbar menu with this help text by clicking it, which is
+    /// the only way to a SwiftUI menu.
+    private static func openMenu(_ name: String) {
+        guard let root = window?.contentView?.superview, let button = popUp(name, in: root) else { return say("no menu \(name)") }
+        let middle = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+        mouse(.leftMouseDown, middle.x, (window?.frame.height ?? 0) - middle.y)
+    }
+
+    private static func popUp(_ name: String, in view: NSView) -> NSView? {
+        if view is NSPopUpButton || view is NSControl, view.toolTip == name || view.accessibilityLabel() == name { return view }
+        for child in view.subviews { if let found = popUp(name, in: child) { return found } }
+        return nil
+    }
+
+    private static func describe(_ what: String) -> String {
+        switch what {
+        case "focus": return "focus: \(window?.firstResponder.map { String(describing: type(of: $0)) } ?? "none") key=\(window?.isKeyWindow ?? false)"
+        case "editor":
+            guard let editor = window?.firstResponder as? NSTextView else { return "editor: none" }
+            return "editor: \"\(editor.string)\" cursor=\(editor.selectedRange().location)+\(editor.selectedRange().length)"
+        case "scroll": return "scroll: \(scrollView(in: window?.contentView)?.contentView.bounds ?? .zero)"
+        case "views":
+            func dump(_ view: NSView, _ depth: Int) -> String {
+                String(repeating: " ", count: depth) + "\(type(of: view)) \(view.frame) \(view.toolTip ?? "")\n"
+                    + view.subviews.map { dump($0, depth + 1) }.joined()
+            }
+            return (window?.contentView?.superview).map { dump($0, 0) } ?? ""
+        default: return "? \(what)"
+        }
+    }
+}
+#endif

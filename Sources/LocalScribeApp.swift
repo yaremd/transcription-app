@@ -40,7 +40,7 @@ struct LocalScribeApp: App {
         // WhisperKit default its cache into ~/Documents, where iCloud Drive
         // syncs it. Moving it is cheap when there is nothing to move, and it
         // has to happen before the first load or the models download twice.
-        if !Self.isRunningTests { WhisperModelStore.migrateLegacyCacheIfNeeded() }
+        if !Self.isRunningTests, !DemoMode.isActive { WhisperModelStore.migrateLegacyCacheIfNeeded() }
 
         // Entitlements come first: the update policy consults them, and the
         // updater may check the appcast as soon as it starts.
@@ -48,7 +48,7 @@ struct LocalScribeApp: App {
         let updatePolicy = UpdatePolicy(entitlements: entitlements)
         self.updatePolicy = updatePolicy
         let updaterController = SPUStandardUpdaterController(
-            startingUpdater: !Self.isRunningTests, updaterDelegate: updatePolicy, userDriverDelegate: nil)
+            startingUpdater: !Self.isRunningTests && !DemoMode.isActive, updaterDelegate: updatePolicy, userDriverDelegate: nil)
         self.updaterController = updaterController
         _updaterViewModel = StateObject(wrappedValue: CheckForUpdatesViewModel(updater: updaterController.updater))
 
@@ -260,9 +260,10 @@ final class FloatingPillController: ObservableObject {
         NSApp.dockTile.badgeLabel = isRecording ? "REC" : nil
         guard isRecording else { hide(); return }
         #if DEBUG
-        // Screenshot hook for an isolated demo run: show the tab even with the
-        // app in front, folded or (`expanded`) open.
-        if DemoMode.isActive, let mode = ProcessInfo.processInfo.environment["SEAL_DEMO_PILL"] {
+        // An isolated demo run shows the tab only when it is asked to, folded
+        // or (`expanded`) open: it is somebody's screen.
+        if DemoMode.isActive {
+            guard let mode = ProcessInfo.processInfo.environment["SEAL_DEMO_PILL"] else { return }
             show()
             if mode == "expanded" { expand() }
             return

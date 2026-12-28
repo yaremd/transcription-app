@@ -12,9 +12,7 @@ struct LivePage: View {
 
     @State private var tab: PageTab
     @State private var discarding = false
-    /// Moves with every click that should put the cursor in the line being
-    /// typed.
-    @State private var wanted = 0
+    @StateObject private var cursor = LineCursor()
     /// New lines pull the page along until you scroll up to read.
     @State private var following = true
     @State private var highlighted: Set<UUID> = []
@@ -25,29 +23,23 @@ struct LivePage: View {
         _tab = State(initialValue: tab)
     }
 
-    private enum Spot { case draft }
-
     var body: some View {
         let said = tab == .transcript ? saidSoFar : []
         ScrollViewReader { proxy in
-            Page(part: tab, clicked: tab == .notes ? { wanted += 1 } : nil) {
+            Page(part: tab, clicked: tab == .notes ? { cursor.go(to: YourLines.Draft.id) } : nil) {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 6) {
-                        TitleField(title: monitor.sessionTitle == AudioMonitor.untitled ? "" : monitor.sessionTitle) {
-                            monitor.liveTitle = $0
-                        }
+                        TitleField(title: monitor.sessionTitle == AudioMonitor.untitled ? "" : monitor.sessionTitle,
+                                   save: { monitor.liveTitle = $0 },
+                                   next: tab == .notes ? { cursor.go(to: YourLines.Draft.id) } : nil)
                         MetaLine(text: meta)
                     }
                     switch tab {
                     case .notes:
-                        VStack(alignment: .leading, spacing: 9) {
-                            YourLines(blocks: $monitor.noteBlocks, shows: { !$0.isSeals }) { moment in
-                                show(moment, proxy)
-                            }
-                            DraftLine(draft: monitor.draft, prompt: "Type what you want to remember. Seal writes the rest.",
-                                      enter: monitor.commitDraft, wanted: wanted)
-                                .id(Spot.draft)
-                        }
+                        YourLines(blocks: $monitor.noteBlocks, cursor: cursor, shows: { !$0.isSeals },
+                                  jump: { show($0, proxy) },
+                                  draft: .init(line: monitor.draft, prompt: "Type what you want to remember. Seal writes the rest.",
+                                               enter: monitor.commitDraft))
                     case .transcript:
                         SaidSoFar(monitor: monitor, items: said, highlighted: highlighted, following: $following)
                     }
@@ -64,7 +56,8 @@ struct LivePage: View {
                 }
             }
             .onChange(of: monitor.noteBlocks.count) { before, now in
-                if tab == .notes, now > before { Task { @MainActor in proxy.scrollTo(Spot.draft) } }
+                guard now > before, cursor.isIn(YourLines.Draft.id) else { return }
+                Task { @MainActor in proxy.scrollTo(YourLines.Draft.id) }
             }
             .onChange(of: said.count &+ (said.last?.text.count ?? 0), initial: true) { before, now in
                 guard following, let last = said.last else { return }
@@ -267,7 +260,7 @@ struct AheadPage: View {
     @EnvironmentObject private var settings: AppSettings
     @State private var lines: [NoteBlock]
     @StateObject private var draft = LiveDraft()
-    @State private var wanted = 0
+    @StateObject private var cursor = LineCursor()
     /// The recording has the lines now.
     @State private var handedOver = false
 
@@ -282,13 +275,11 @@ struct AheadPage: View {
     }
 
     var body: some View {
-        Page(clicked: { wanted += 1 }) {
+        Page(clicked: { cursor.go(to: YourLines.Draft.id) }) {
             VStack(alignment: .leading, spacing: 24) {
                 PageHeader(title: meeting.title, meta: meta)
-                VStack(alignment: .leading, spacing: 9) {
-                    YourLines(blocks: $lines)
-                    DraftLine(draft: draft, prompt: "Type what you want to bring up.", enter: enter, wanted: wanted)
-                }
+                YourLines(blocks: $lines, cursor: cursor,
+                          draft: .init(line: draft, prompt: "Type what you want to bring up.", enter: enter))
             }
         } bar: {
             AheadBar(monitor: monitor, openLive: { go(.live) }) {
@@ -302,8 +293,7 @@ struct AheadPage: View {
             ToolbarItem(placement: .navigation) { BackButton { go(.home) } }
         }
         .onChange(of: lines) { _, _ in save() }
-        .onDisappear(perform: leave)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in leave() }
+        .onLeaving(perform: leave)
     }
 
     private var meta: String {
@@ -313,9 +303,7 @@ struct AheadPage: View {
     }
 
     private func enter() {
-        let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft.text = ""
-        if !text.isEmpty { lines.append(NoteBlock(text: NoteMark.normalized(text), at: meeting.start)) }
+        if let line = draft.take() { lines.append(NoteBlock(text: line, at: meeting.start)) }
     }
 
     private func save() {

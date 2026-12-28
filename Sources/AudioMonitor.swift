@@ -270,9 +270,7 @@ final class AudioMonitor: ObservableObject {
 
     /// Enters the line being typed, as Return would.
     func commitDraft() {
-        let text = draft.text
-        draft.text = ""
-        addNoteBlock(text)
+        if let line = draft.take() { addNoteBlock(line) }
     }
 
     /// What the running session is called for now: the name typed on its

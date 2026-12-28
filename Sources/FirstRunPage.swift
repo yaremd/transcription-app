@@ -61,6 +61,7 @@ struct FirstRunPage: View {
                     .buttonStyle(.quietWord)
             }
         }
+        .toolbar { EmptyToolbar() }
         // It is what the first meeting will be waiting for, so it starts
         // while you read this.
         .task {

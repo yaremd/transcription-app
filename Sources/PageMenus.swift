@@ -210,3 +210,19 @@ enum PageTab: Hashable {
 
     static let titles: [(PageTab, String)] = [(.notes, "Notes"), (.transcript, "Transcript")]
 }
+
+/// A toolbar with nothing in it, for a page that has nothing to put there:
+/// the window keeps its shape, and its buttons their place.
+struct EmptyToolbar: ToolbarContent {
+    var body: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            ToolbarItem(placement: .principal) { nothing }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .principal) { nothing }
+        }
+    }
+
+    private var nothing: some View {
+        Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+    }
+}

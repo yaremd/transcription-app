@@ -20,8 +20,8 @@ struct MeetingPage: View {
     /// after you stop, not on every key.
     @State private var yours: [NoteBlock]
     @State private var savingYours: Task<Void, Never>?
-    /// The line the cursor should go to.
-    @State private var typeIn: UUID?
+    @StateObject private var cursor = LineCursor()
+    /// There is a list of next steps to begin.
     @State private var addingStep = false
     @State private var tagging = false
     @State private var naming = false
@@ -55,8 +55,8 @@ struct MeetingPage: View {
                     MeetingHeader(meeting: meeting, jobs: jobs, tagging: $tagging)
                     switch tab {
                     case .notes:
-                        NotesHalf(meeting: meeting, jobs: jobs, yours: $yours, typeIn: $typeIn, addingStep: $addingStep,
-                                  show: show)
+                        NotesHalf(meeting: meeting, jobs: jobs, yours: $yours, cursor: cursor,
+                                  addingStep: addingStep, show: show)
                     case .transcript:
                         TranscriptHalf(meeting: meeting, jobs: jobs, yours: $yours, naming: $naming,
                                        highlighted: highlighted, addNote: addNote)
@@ -136,7 +136,7 @@ struct MeetingPage: View {
         let place = yours.firstIndex { $0.at > moment } ?? yours.endIndex
         yours.insert(line, at: place)
         tab = .notes
-        typeIn = line.id
+        cursor.go(to: line.id)
     }
 
     /// Goes to what was being said at a moment.
@@ -170,7 +170,10 @@ struct MeetingPage: View {
         case .addNote: addNote(at: yours.last?.at ?? meeting.lines.first?.at ?? meeting.date)
         case .addStep:
             tab = .notes
-            allowed(.actionTracking) { addingStep = true }
+            allowed(.actionTracking) {
+                addingStep = true
+                cursor.go(to: AddStep.id)
+            }
         case .tags: tagging = true
         case .nameSpeakers:
             tab = .transcript
@@ -399,19 +402,23 @@ private struct NotesHalf: View {
     let meeting: Meeting
     @ObservedObject var jobs: MeetingJobs
     @Binding var yours: [NoteBlock]
-    @Binding var typeIn: UUID?
-    @Binding var addingStep: Bool
+    let cursor: LineCursor
+    let addingStep: Bool
     let show: (Date) -> Void
+
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var entitlements: EntitlementService
 
     var body: some View {
         VStack(alignment: .leading, spacing: 26) {
             if yours.contains(where: Self.isShown) {
-                VStack(alignment: .leading, spacing: 9) {
-                    YourLines(blocks: $yours, shows: Self.isShown, jump: meeting.lines.isEmpty ? nil : show, typeIn: $typeIn)
-                }
+                YourLines(blocks: $yours, cursor: cursor, shows: Self.isShown, jump: meeting.lines.isEmpty ? nil : show)
             }
             WriteUp(meeting: meeting, jobs: jobs)
-            NextSteps(meeting: meeting, jobs: jobs, adding: $addingStep)
+            if entitlements.allows(.actionTracking), addingStep || jobs.isRunning(.steps, for: meeting.id)
+                || !HomeList.steps(of: meeting, userName: settings.userName).isEmpty {
+                NextSteps(meeting: meeting, jobs: jobs, cursor: cursor)
+            }
         }
     }
 
@@ -473,7 +480,7 @@ private struct WritingLine: View {
 private struct NextSteps: View {
     let meeting: Meeting
     @ObservedObject var jobs: MeetingJobs
-    @Binding var adding: Bool
+    let cursor: LineCursor
 
     @EnvironmentObject private var store: MeetingStore
     @EnvironmentObject private var settings: AppSettings
@@ -482,45 +489,45 @@ private struct NextSteps: View {
     @State private var ticked: Set<UUID> = []
     @State private var showsDone = false
     @State private var hovering = false
-    @FocusState private var typing: UUID?
-    private static let new = UUID()
 
     var body: some View {
         let steps = HomeList.steps(of: meeting, userName: settings.userName)
-        let looking = jobs.isRunning(.steps, for: meeting.id)
+        let shown = steps.filter { !$0.done || showsDone || ticked.contains($0.id) }
         let folded = steps.filter { $0.done && !ticked.contains($0.id) }.count
-        if entitlements.allows(.actionTracking), !steps.isEmpty || looking || adding {
-            VStack(alignment: .leading, spacing: 9) {
-                Text("Next steps")
-                    .font(Theme.docHeading)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(steps.filter { !$0.done || showsDone || ticked.contains($0.id) }) { step in
-                    StepLine(step: step, typing: $typing, tick: { toggle(step) },
-                             change: { text in change(step.id, to: text) },
-                             next: { typing = Self.new },
-                             remove: { store.update(meeting.id) { $0.removeStep(step.id) } })
-                }
-                if looking {
-                    ProgressLine(text: "Looking for next steps")
-                } else {
-                    AddStep(typing: $typing, id: Self.new, shown: hovering || adding || typing == Self.new) { text in
-                        store.update(meeting.id) { $0.actionItems = ($0.actionItems ?? []) + [ActionItem(text: text)] }
-                    }
-                }
-                if folded > 0 {
-                    Button(showsDone ? "Hide what's done" : "Show \(folded) done") { showsDone.toggle() }
-                        .buttonStyle(.plain)
-                        .font(Theme.body)
-                        .foregroundStyle(.secondary)
+        let lines = shown.map(\.id) + [AddStep.id]
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Next steps")
+                .font(Theme.docHeading)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 9 - LineText.air)
+            ForEach(shown) { step in
+                StepLine(step: step, cursor: cursor, tick: { toggle(step) }, change: { change(step.id, to: $0) },
+                         next: { cursor.go(to: AddStep.id) }, move: { move(from: step.id, by: $0, to: $1, in: lines) },
+                         remove: { store.update(meeting.id) { $0.removeStep(step.id) } })
+            }
+            if jobs.isRunning(.steps, for: meeting.id) {
+                ProgressLine(text: "Looking for next steps").padding(.vertical, LineText.air)
+            } else {
+                AddStep(cursor: cursor, hovering: hovering, move: { move(from: AddStep.id, by: $0, to: $1, in: lines) }) { text in
+                    store.update(meeting.id) { $0.actionItems = ($0.actionItems ?? []) + [ActionItem(text: text)] }
                 }
             }
-            .contentShape(Rectangle())
-            .onHover { hovering = $0 }
-            .onChange(of: adding, initial: true) { _, now in
-                if now { Task { @MainActor in typing = Self.new } }
+            if folded > 0 {
+                Button(showsDone ? "Hide what's done" : "Show \(folded) done") { showsDone.toggle() }
+                    .buttonStyle(.plain)
+                    .font(Theme.body)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 9 - LineText.air)
             }
-            .onChange(of: typing) { _, now in if now != Self.new { adding = false } }
         }
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+    }
+
+    private func move(from id: UUID, by step: Int, to place: LineCursor.Place, in lines: [UUID]) -> Bool {
+        guard let here = lines.firstIndex(of: id), lines.indices.contains(here + step) else { return false }
+        cursor.go(to: lines[here + step], place)
+        return true
     }
 
     private func toggle(_ step: HomeList.Step) {
@@ -542,12 +549,14 @@ private struct NextSteps: View {
 /// name: take the name off and it is yours, put one on and it is theirs.
 private struct StepLine: View {
     let step: HomeList.Step
-    var typing: FocusState<UUID?>.Binding
+    let cursor: LineCursor
     let tick: () -> Void
     let change: (String) -> Void
     let next: () -> Void
+    let move: (Int, LineCursor.Place) -> Bool
     let remove: () -> Void
-    @State private var words = ""
+    /// The step as it is being typed.
+    @State private var typed: String?
 
     private var saved: String { step.owner.map { "\($0): \(step.text)" } ?? step.text }
 
@@ -558,29 +567,38 @@ private struct StepLine: View {
             } else {
                 BulletDot()
             }
-            TextField("Next step", text: $words, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(Theme.docBody)
-                .lineSpacing(Theme.docLineSpacing)
-                .foregroundStyle(step.done ? AnyShapeStyle(.secondary) : step.owner == nil ? AnyShapeStyle(.primary)
-                    : AnyShapeStyle(Theme.inkAI))
-                .strikethrough(step.done, color: .secondary)
-                .focused(typing, equals: step.id)
-                .onSubmit { if finish() { next() } }
+            LineText(id: step.id, words: typed ?? saved, cursor: cursor, label: "Next step",
+                     look: .init(ink: step.done ? .quiet : step.owner == nil ? .yours : .seals, struck: step.done),
+                     actions: actions,
+                     keys: LineKeys(typed: { typed = $0; return $0 },
+                                    enter: { _, _ in
+                                        if finish() { next() }
+                                        return nil
+                                    },
+                                    join: join, move: move, cancel: { typed = nil }, left: { finish() }))
+                .onBaseline()
         }
         .contextMenu {
-            if step.owner != nil { Button("This one is mine") { change(step.text.prefix(1).uppercased() + step.text.dropFirst()) } }
-            Button("Delete this step", role: .destructive, action: remove)
+            ForEach(actions) { action in
+                Button(action.title, role: action.destroys ? .destructive : nil, action: action.run)
+            }
         }
-        .onChange(of: saved, initial: true) { _, saved in words = saved }
-        .onChange(of: typing.wrappedValue) { old, now in if old == step.id, now != step.id { finish() } }
-        .onDisappear { finish() }
+        .onLeaving { finish() }
+    }
+
+    private var actions: [LineAction] {
+        let mine = step.owner.map { _ in
+            LineAction(title: "This one is mine") { change(step.text.prefix(1).uppercased() + step.text.dropFirst()) }
+        }
+        return [mine, LineAction(title: "Delete this step", destroys: true, run: remove)].compactMap { $0 }
     }
 
     /// False once the step is gone: emptied, it goes away.
     @discardableResult
     private func finish() -> Bool {
-        let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let typed else { return true }
+        self.typed = nil
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty {
             remove()
             return false
@@ -588,15 +606,26 @@ private struct StepLine: View {
         if text != saved { change(text) }
         return true
     }
+
+    /// Delete in a step that is empty already takes it away.
+    private func join() -> Bool {
+        guard typed?.isEmpty == true else { return false }
+        if !move(-1, .end) { cursor.leave() }
+        finish()
+        return true
+    }
 }
 
 /// The empty circle after the last step, there when the pointer is.
 private struct AddStep: View {
-    var typing: FocusState<UUID?>.Binding
-    let id: UUID
-    let shown: Bool
+    static let id = UUID()
+
+    let cursor: LineCursor
+    let hovering: Bool
+    let move: (Int, LineCursor.Place) -> Bool
     let add: (String) -> Void
     @State private var words = ""
+    @State private var typing = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -605,18 +634,29 @@ private struct AddStep: View {
                 .foregroundStyle(.tertiary)
                 .frame(width: BulletDot.width, alignment: .leading)
                 .accessibilityHidden(true)
-            TextField("Add a step", text: $words, prompt: Text("Add a step").foregroundStyle(.secondary), axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(Theme.docBody)
-                .focused(typing, equals: id)
-                .onSubmit {
-                    enter()
-                    typing.wrappedValue = id
-                }
+            LineText(id: Self.id, words: words, cursor: cursor, label: "Add a step", prompt: "Add a step",
+                     keys: LineKeys(typed: { words = $0; return $0 },
+                                    enter: { _, _ in
+                                        if words.isEmpty { cursor.leave() } else { enter() }
+                                        return ""
+                                    },
+                                    paste: { before, lines, after in
+                                        let steps = lines.map { NoteMark.parse(NoteMark.pasted($0)).words }
+                                        add(before + steps[0])
+                                        steps.dropFirst().dropLast().forEach(add)
+                                        words = steps[steps.count - 1] + after
+                                        return words
+                                    },
+                                    join: { words.isEmpty && move(-1, .end) },
+                                    move: move, began: { typing = true },
+                                    left: {
+                                        typing = false
+                                        enter()
+                                    }))
+                .onBaseline()
         }
-        .opacity(shown || !words.isEmpty ? 1 : 0)
-        .onChange(of: typing.wrappedValue) { old, now in if old == id, now != id { enter() } }
-        .onDisappear(perform: enter)
+        .opacity(hovering || typing || !words.isEmpty ? 1 : 0)
+        .onLeaving(perform: enter)
     }
 
     private func enter() {
@@ -816,11 +856,12 @@ private struct FollowUpCard: View {
                 .help("Close")
                 .accessibilityLabel("Close the follow-up")
             }
-            ViewThatFits(in: .vertical) {
-                words
-                ScrollView { words }
+            AtMost(height: 320) {
+                ViewThatFits(in: .vertical) {
+                    words
+                    ScrollView { words }
+                }
             }
-            .frame(maxHeight: 320)
             Button(copied ? "Copied" : "Copy") {
                 copyToPasteboard(text)
                 copied = true

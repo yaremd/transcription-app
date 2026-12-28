@@ -83,7 +83,6 @@ private struct HomeToolbar: ToolbarContent {
 private struct FindField: View {
     @Binding var query: String
     let close: () -> Void
-    @FocusState private var typing: Bool
 
     var body: some View {
         HStack(spacing: 7) {
@@ -92,7 +91,6 @@ private struct FindField: View {
             TextField("Find a meeting", text: $query)
                 .textFieldStyle(.plain)
                 .foregroundStyle(.primary)
-                .focused($typing)
                 .onExitCommand(perform: close)
             Button("Close search", systemImage: "xmark.circle.fill", action: close)
                 .buttonStyle(.plain)
@@ -102,9 +100,7 @@ private struct FindField: View {
         }
         .padding(.horizontal, 9)
         .frame(width: 210)
-        // The field is in the toolbar, which takes focus a beat after it is
-        // drawn.
-        .task { typing = true }
+        .background { TakesCursor() }
     }
 }
 

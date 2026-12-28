@@ -273,6 +273,11 @@ struct BarNotice: View {
     var close: (() -> Void)? = nil
 
     var body: some View {
+        AtMost(width: 520) { line }
+            .floatingGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), frosted: true)
+    }
+
+    private var line: some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
             switch kind {
             case .plain: EmptyView()
@@ -315,9 +320,7 @@ struct BarNotice: View {
         .padding(.leading, 16)
         .padding(.trailing, close == nil ? 16 : 10)
         .padding(.vertical, 9)
-        .frame(maxWidth: 520)
         .fixedSize(horizontal: false, vertical: true)
-        .floatingGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), frosted: true)
     }
 }
 

@@ -64,6 +64,26 @@ extension View {
     }
 }
 
+/// Gives what it holds at most this much room, and takes only what that
+/// needs. A `frame(maxWidth:)` takes all of it.
+struct AtMost: Layout {
+    var width = CGFloat.infinity
+    var height = CGFloat.infinity
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(room(in: proposal)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+
+    private func room(in proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: width == .infinity ? proposal.width : min(proposal.width ?? width, width),
+                         height: height == .infinity ? proposal.height : min(proposal.height ?? height, height))
+    }
+}
+
 /// What a click on the page itself does: it ends whatever is being typed.
 /// AppKit leaves the cursor where it was on a click that hits no control,
 /// which on a page of text reads as the page not listening.
@@ -375,4 +395,49 @@ extension View {
 func copyToPasteboard(_ text: String) {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(text, forType: .string)
+}
+
+/// The cursor in the app's own small fields, in the accent, as it is in the
+/// notes and in the Ask bar. `.tint` could do that too, but it colours
+/// selected words along with the cursor, and light words on lime can't be read.
+@MainActor
+enum Cursor {
+    private static var watching: NSObjectProtocol?
+
+    static func watch() {
+        guard watching == nil else { return }
+        watching = NotificationCenter.default.addObserver(
+            forName: NSTextView.didChangeSelectionNotification, object: nil, queue: nil) { note in
+                MainActor.assumeIsolated {
+                    guard let editor = note.object as? NSTextView, editor.isFieldEditor else { return }
+                    editor.insertionPointColor = NSColor(Theme.accent)
+                }
+            }
+    }
+}
+
+/// Puts the cursor in the text field it stands behind as soon as both are in
+/// the window. For a field in the toolbar, which `@FocusState` doesn't reach.
+struct TakesCursor: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Finder() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Finder: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // The field arrives in the same pass, so look once that is over.
+            DispatchQueue.main.async { [weak self] in
+                var around: NSView? = self
+                while let view = around {
+                    if let field = Self.field(in: view) { self?.window?.makeFirstResponder(field); return }
+                    around = view.superview
+                }
+            }
+        }
+
+        private static func field(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap { field(in: $0) }.first
+        }
+    }
 }

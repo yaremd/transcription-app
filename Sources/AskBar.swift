@@ -744,12 +744,13 @@ struct AnswerCard: View {
                 .accessibilityLabel("Close the answer")
             }
             // As tall as the answer, until that is too tall for the page.
-            ViewThatFits(in: .vertical) {
-                words
-                ScrollView { words }
-                    .defaultScrollAnchor(showsEarlier ? .bottom : answer?.streaming == true ? .bottom : .top)
+            AtMost(height: Self.tallest) {
+                ViewThatFits(in: .vertical) {
+                    words
+                    ScrollView { words }
+                        .defaultScrollAnchor(showsEarlier ? .bottom : answer?.streaming == true ? .bottom : .top)
+                }
             }
-            .frame(maxHeight: Self.tallest)
             if let answer, !answer.streaming {
                 HStack(spacing: 18) {
                     Button(added ? "Added" : "Add to notes") {

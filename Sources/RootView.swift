@@ -142,6 +142,7 @@ struct RootView: View {
         // words.
         monitor.prewarmModel()
         settings.appearance.apply()
+        Cursor.watch()
         // One-time note for installs that predate the Free/Pro line
         // (YAR-101). Never for licensed or fresh installs.
         if entitlements.isMonetized, !thankedBeta, settings.hasOnboarded, entitlements.license == nil,
@@ -196,6 +197,7 @@ extension RootView {
     /// which.
     private func stage() {
         guard DemoMode.isActive else { return }
+        DemoDriver.start()
         let env = ProcessInfo.processInfo.environment
         // "1280x800": the window's size, which nothing can drag either.
         if let size = env["SEAL_DEMO_WINDOW"]?.split(separator: "x").compactMap({ Double($0) }), size.count == 2 {

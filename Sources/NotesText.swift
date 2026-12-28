@@ -361,11 +361,12 @@ final class NotesTextView: NSTextView {
 
     /// The air above a line: a section's worth over a heading, a line's worth
     /// over anything else. TextKit puts the space between lines under the last
-    /// one too, so that much is already there.
+    /// one too, so that much is already there. And it sets this font a point
+    /// tighter than the `Text` on the rest of the page.
     private static func style(_ mark: String, first: Bool) -> NSParagraphStyle {
         let kind = NotesLine.kind(of: mark)
         let style = NSMutableParagraphStyle()
-        style.lineSpacing = Theme.docLineSpacing
+        style.lineSpacing = Theme.docLineSpacing + 1
         style.paragraphSpacingBefore = first ? 0 : (kind.isHeading ? 26 : 9) - Theme.docLineSpacing
         let lead = kind.isListed ? BulletDot.width + CGFloat(NotesLine.depth(of: mark)) * 18 : 0
         style.firstLineHeadIndent = lead
@@ -537,11 +538,10 @@ final class NotesTextView: NSTextView {
     override func cancelOperation(_ sender: Any?) { window?.makeFirstResponder(nil) }
 
     override func resignFirstResponder() -> Bool {
+        // Before it goes: placed after, the cursor would show again.
+        if selectedRange().length > 0 { setSelectedRange(NSRange(location: selectedRange().location, length: 0)) }
         let resigned = super.resignFirstResponder()
-        if resigned {
-            setSelectedRange(NSRange(location: selectedRange().location, length: 0))
-            ended()
-        }
+        if resigned { ended() }
         return resigned
     }
 
