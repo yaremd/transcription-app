@@ -32,6 +32,7 @@ struct Page<Content: View, Bar: View>: View {
         }
         .rememberingTop(top)
         .id(part)
+        .overlay { ToolbarFade() }
         .restingBar(bar)
     }
 }
@@ -42,25 +43,47 @@ extension View {
         if let top { scrollPosition(id: top, anchor: .top) } else { self }
     }
 
-    /// The bar at the bottom of a page. On macOS 26 the page fades out under
-    /// it and under the toolbar as it scrolls, the way the system's own apps
-    /// do; before that, the page stops at the toolbar and a plain fade stands
-    /// behind the bar.
+    /// The bar at the bottom of a page, and the page fading out under it as
+    /// it scrolls: the way the system does it on macOS 26, and with a plain
+    /// fade before that.
     @ViewBuilder
     fileprivate func restingBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
         if #available(macOS 26.0, *) {
-            scrollEdgeEffectStyle(.soft, for: .all)
+            scrollEdgeEffectStyle(.soft, for: .bottom)
                 .safeAreaBar(edge: .bottom, spacing: 0, content: bar)
         } else {
-            clipped()
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    bar().background {
-                        LinearGradient(colors: [Theme.background.opacity(0), Theme.background],
-                                       startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.45))
-                            .allowsHitTesting(false)
-                    }
+            safeAreaInset(edge: .bottom, spacing: 0) {
+                bar().background {
+                    LinearGradient(colors: [Theme.background.opacity(0), Theme.background],
+                                   startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.45))
+                        .allowsHitTesting(false)
                 }
+            }
         }
+    }
+}
+
+/// The page is gone by the time it has scrolled up to the toolbar's buttons,
+/// so nothing is read through them. The toolbar could do this itself, but
+/// only as a band of its own colour with a line under it.
+private struct ToolbarFade: View {
+    /// How far under the toolbar it still shows.
+    private static let below: CGFloat = 12
+
+    var body: some View {
+        GeometryReader { geometry in
+            let toolbar = geometry.safeAreaInsets.top
+            let height = toolbar + Self.below
+            LinearGradient(stops: [.init(color: Theme.background, location: 0),
+                                   .init(color: Theme.background, location: max(0, toolbar - 16) / height),
+                                   .init(color: Theme.background.opacity(0.75), location: max(0, toolbar - 6) / height),
+                                   .init(color: Theme.background.opacity(0), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: height)
+                .offset(y: -toolbar)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

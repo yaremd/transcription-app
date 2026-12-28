@@ -244,6 +244,7 @@ enum DemoDriver {
                     + view.subviews.map { dump($0, depth + 1) }.joined()
             }
             return (window?.contentView?.superview).map { dump($0, 0) } ?? ""
+        case "frame": return window.map { "frame: \($0.frame) least \($0.contentMinSize)" } ?? ""
         case "scroll": return "scroll: \(scrollView(in: window?.contentView)?.contentView.bounds ?? .zero)"
         case "views":
             func dump(_ view: NSView, _ depth: Int) -> String {

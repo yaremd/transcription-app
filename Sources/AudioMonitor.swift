@@ -1102,12 +1102,15 @@ final class AudioMonitor: ObservableObject {
     #if DEBUG
     /// Screenshot hook: files an image from disk as if it had just been
     /// captured, so the capture path can be seen without touching the real
-    /// screen (or its permission) from a session.
+    /// screen (or its permission) from a session. `SEAL_DEMO_SNAP_TEXT` says
+    /// what is on it: a freshly signed copy spends its first minute preparing
+    /// the reader.
     func snapDemoImage(_ url: URL) {
         guard isRunning, let image = NSImage(contentsOf: url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
         let at = Date()
         let meetingID = currentMeetingID
-        Task { [weak self] in await self?.file(image, sourceApp: "Zoom", at: at, meetingID: meetingID) }
+        let text = ProcessInfo.processInfo.environment["SEAL_DEMO_SNAP_TEXT"]
+        Task { [weak self] in await self?.file(image, text: text, sourceApp: "Zoom", at: at, meetingID: meetingID) }
     }
     #endif
 
