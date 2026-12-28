@@ -5,6 +5,8 @@ import Sparkle
 
 @main
 struct LocalScribeApp: App {
+    /// Quit goes through this, so a recording is never ended by ⌘Q alone.
+    @NSApplicationDelegateAdaptor(SealAppDelegate.self) private var appDelegate
     @StateObject private var store: MeetingStore
     @StateObject private var vocabulary: VocabularyStore
     @StateObject private var settings: AppSettings
@@ -50,9 +52,17 @@ struct LocalScribeApp: App {
         _updaterViewModel = StateObject(wrappedValue: CheckForUpdatesViewModel(updater: updaterController.updater))
 
         let store = MeetingStore()
+        // A session that never reached Stop last time — the app crashed, was
+        // force-quit, lost power — is on disk in pieces. Make a meeting of it
+        // before the window opens; the window says so. Never from a test run:
+        // the test host opens the real library, and has no business moving
+        // files around in it.
+        if !Self.isRunningTests { store.recovered = SessionRecovery.recover(in: store) }
         let vocabulary = VocabularyStore()
         let settings = AppSettings()
         let monitor = AudioMonitor(store: store, vocabulary: vocabulary, settings: settings)
+        SealAppDelegate.monitor = monitor
+        SealAppDelegate.store = store
         _store = StateObject(wrappedValue: store)
         _vocabulary = StateObject(wrappedValue: vocabulary)
         _settings = StateObject(wrappedValue: settings)

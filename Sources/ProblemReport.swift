@@ -40,6 +40,17 @@ struct ProblemReport {
         var decodeErrors = 0
         var stalls = 0
         var truncated = false
+        /// Times a capture path stopped delivering and was rebuilt, and times
+        /// one failed outright. A transcript missing one side of a meeting is
+        /// explained here or nowhere.
+        var microphoneRestarts = 0
+        var callAudioRestarts = 0
+        var captureErrors = 0
+        /// The app closed before this recording was stopped, and the meeting
+        /// was rebuilt at the next launch (`SessionRecovery`). With no
+        /// telemetry, this line in a report is the only way a crash in the
+        /// middle of someone's meeting is ever heard about.
+        var recovered = false
 
         /// The share of decoded speech that came back as nothing. The number
         /// that said "something is badly wrong" on both of the 2026-08-05
@@ -59,6 +70,10 @@ struct ProblemReport {
         for raw in log.split(separator: "\n", omittingEmptySubsequences: true) {
             let line = String(raw)
             if line.contains("--- diagnostics truncated") { d.truncated = true; continue }
+            if line.contains("recovered at launch") { d.recovered = true; continue }
+            if line.contains(" mic ERROR: ") || line.contains(" call audio ERROR: ") { d.captureErrors += 1; continue }
+            if line.contains(" mic: The microphone stopped responding") { d.microphoneRestarts += 1; continue }
+            if line.contains(" call audio: The call's audio stopped arriving") { d.callAudioRestarts += 1; continue }
             if let session = line.range(of: "session start — ") {
                 d.sessionLine = String(line[session.upperBound...])
                 continue
@@ -178,7 +193,11 @@ struct ProblemReport {
             let trouble = [d.decodeErrors > 0 ? "\(d.decodeErrors) decode errors" : nil,
                            d.stalls > 0 ? "\(d.stalls) stalls" : nil].compactMap { $0 }
             out += pair("Errors", trouble.isEmpty ? "none" : trouble.joined(separator: ", "))
+            if d.microphoneRestarts + d.callAudioRestarts + d.captureErrors > 0 {
+                out += pair("Capture", "microphone restarted \(d.microphoneRestarts)×, call audio restarted \(d.callAudioRestarts)×, \(d.captureErrors) capture errors")
+            }
             if d.truncated { out += pair("Note", "the log hit its size limit and stops early") }
+            if d.recovered { out += pair("Recovered", "the app closed before this recording was stopped; rebuilt at the next launch") }
         } else {
             out += "\nTranscription diagnostics\n-------------------------\n"
             out += "No diagnostics log for this recording (it predates them, or was deleted).\n"
