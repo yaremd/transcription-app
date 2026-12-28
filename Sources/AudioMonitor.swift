@@ -378,6 +378,8 @@ final class AudioMonitor: ObservableObject {
     private var systemStream: TranscriptionStream?
     private var micRecorder: SessionAudioRecorder?
     private var systemRecorder: SessionAudioRecorder?
+    /// Notices when either side has lost sound. A new one for each session.
+    private var timeline = CaptureTimeline()
 
     // A running session is kept on disk as it goes, so that the app ending
     // without Stop — a crash, a force-quit, a dead battery — costs a few
@@ -587,6 +589,7 @@ final class AudioMonitor: ObservableObject {
 
         micStream = makeStream(for: speakerYou)
         systemStream = makeStream(for: speakerOthers)
+        timeline = CaptureTimeline()
 
         // Keep the session's audio (locally, next to the meeting) so the
         // finished meeting can be re-transcribed with the accurate model.
@@ -776,12 +779,14 @@ final class AudioMonitor: ObservableObject {
         guard isRunning else { return }
         isPaused.toggle()
         if isPaused {
+            timeline.pause()
             micStream?.flush()
             systemStream?.flush()
             levels.mic = 0
             levels.system = 0
             statusMessage = "Paused."
         } else {
+            timeline.resume()
             statusMessage = "Listening…"
         }
     }
@@ -1399,8 +1404,20 @@ final class AudioMonitor: ObservableObject {
         return overlap / Float(setA.union(setB).count) >= 0.85
     }
 
+    /// Sound lost on the way leaves its place behind, as silence in the saved
+    /// track and as time on the transcript's clock, so that what this side
+    /// says next still lines up with the other.
+    private func keepPlace(of side: CaptureTimeline.Side, before samples: [Float],
+                           in recorder: SessionAudioRecorder?, and stream: TranscriptionStream?) {
+        let lost = timeline.silenceDue(side, before: Double(samples.count) / 16_000)
+        guard lost > 0 else { return }
+        recorder?.appendSilence(seconds: lost)
+        stream?.skip(lost)
+    }
+
     private func handleMic(_ samples: [Float]) {
         if isPaused { return }
+        keepPlace(of: .microphone, before: samples, in: micRecorder, and: micStream)
         micRecorder?.append(samples)
         let rms = AudioMonitor.rms(of: samples)
         if rms >= Self.plausibleSpeechLevel {
@@ -1434,6 +1451,7 @@ final class AudioMonitor: ObservableObject {
 
     private func handleSystem(_ samples: [Float]) {
         if isPaused { return }
+        keepPlace(of: .call, before: samples, in: systemRecorder, and: systemStream)
         systemRecorder?.append(samples)
         let rms = AudioMonitor.rms(of: samples)
         if rms >= Self.plausibleSpeechLevel {

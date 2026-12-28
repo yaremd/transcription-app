@@ -170,6 +170,18 @@ final class TranscriptionStream {
         await chain?.value
     }
 
+    /// `seconds` of sound never arrived (see `CaptureTimeline`). What was
+    /// being said ends here, because the words after the gap are not the rest
+    /// of that sentence, and the clock moves on by what was lost, so the next
+    /// line is dated when it was said.
+    func skip(_ seconds: TimeInterval) {
+        commitCurrent()
+        lock.lock()
+        bufferStartOffset += seconds
+        diagnostics?(String(format: "[%@] gap: %.1fs of sound never arrived", label, seconds))
+        lock.unlock()
+    }
+
     // MARK: - Live pass
 
     /// A live pass may start only when the previous one finished, no final pass
