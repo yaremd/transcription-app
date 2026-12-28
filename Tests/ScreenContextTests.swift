@@ -107,4 +107,21 @@ final class ScreenContextTests: XCTestCase {
         XCTAssertLessThan(bytes, 400_000)
         try? FileManager.default.removeItem(at: url)
     }
+
+    /// Vision reports a failure twice: to the request's completion handler, and
+    /// by throwing. Up to 1.7 Seal answered both, which stopped the app in the
+    /// middle of a recording. Two pixels are too few to read, so this fails for
+    /// certain; without the fix it takes the whole test run down with it.
+    func testAPictureThatCannotBeReadIsAnErrorAndNotACrash() async throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let tooSmall = try XCTUnwrap(context.makeImage())
+        do {
+            let lines = try await ScreenTextReader.lines(in: tooSmall)
+            XCTFail("expected an error, read \(lines.count) lines")
+        } catch {
+            XCTAssertFalse(error.localizedDescription.isEmpty)
+        }
+    }
 }

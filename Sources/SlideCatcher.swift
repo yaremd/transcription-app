@@ -40,9 +40,10 @@ actor SlideCatcher {
 
     /// Watches until `stop()`. `watching` is asked before every glance (a
     /// recording is running, not paused, and the setting is on); `keep` files
-    /// what is caught.
+    /// what is caught; `unreadable` hears why a settled picture couldn't be read.
     func start(watching: @escaping @MainActor () -> Bool,
-               keep: @escaping @MainActor (Catch) -> Void) {
+               keep: @escaping @MainActor (Catch) -> Void,
+               unreadable: @escaping @MainActor (Error) -> Void) {
         loop?.cancel()
         window = nil
         watch = SettleWatch()
@@ -55,7 +56,7 @@ actor SlideCatcher {
                 try? await Task.sleep(nanoseconds: UInt64(Self.interval * 1_000_000_000))
                 guard let self, !Task.isCancelled else { return }
                 if await watching() {
-                    await self.glance(keep: keep)
+                    await self.glance(keep: keep, unreadable: unreadable)
                 } else {
                     await self.rest()
                 }
@@ -77,7 +78,7 @@ actor SlideCatcher {
         watch.pause()
     }
 
-    private func glance(keep: @MainActor (Catch) -> Void) async {
+    private func glance(keep: @MainActor (Catch) -> Void, unreadable: @MainActor (Error) -> Void) async {
         guard kept < Self.perMeeting, CGPreflightScreenCaptureAccess(),
               let target = await Self.callWindow() else { rest(); return }
         if target.window.windowID != window {
@@ -91,8 +92,14 @@ actor SlideCatcher {
         if let lastKept, now.timeIntervalSince(lastKept) < Self.cooldown { return }
         watch.markRead()
         lastRead = now
-        guard let image = try? await Self.capture(target.window, width: nil),
-              let lines = try? await ScreenTextReader.lines(in: image) else { return }
+        guard let image = try? await Self.capture(target.window, width: nil) else { return }
+        let lines: [ScreenTextReader.ReadLine]
+        do {
+            lines = try await ScreenTextReader.lines(in: image)
+        } catch {
+            await unreadable(error)
+            return
+        }
         let content = Self.contentLines(lines)
         guard Self.isWorthKeeping(content, after: recent) else { return }
         remember(Set(content.flatMap { Self.words(in: $0) }))
