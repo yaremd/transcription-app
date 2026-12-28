@@ -329,10 +329,11 @@ final class AudioMonitor: ObservableObject {
         // the next recording (or a detected call — see MeetingDetector) loads
         // it again in a few seconds, from disk. `releaseIfIdle` never touches
         // a model that is recording or mid-decode.
-        Task { [transcriber] in
-            while !Task.isCancelled {
+        Task { [weak self, transcriber] in
+            while self != nil {
                 try? await Task.sleep(nanoseconds: UInt64(Self.speechIdleCheckEvery * 1_000_000_000))
                 await transcriber.releaseIfIdle(minIdle: Self.speechIdleUnloadAfter)
+                await self?.prepareModelAgain()
             }
         }
     }
@@ -458,6 +459,20 @@ final class AudioMonitor: ObservableObject {
         let candidates = speed.modelCandidates
         queueForModel { [transcriber] in try? await transcriber.load(candidates: candidates) }
     }
+
+    /// Prepares the model again when macOS has cleared the prepared one away,
+    /// before a recording finds out. Not while anybody needs the model, not
+    /// without the space for it, and not over and over on a disk that is full
+    /// again within the hour.
+    func prepareModelAgain(hasSpace: () -> Bool = { PreparedModel.hasSpace }) async {
+        guard !needsSpeechModel, !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              Date().timeIntervalSince(lastPreparedAgainAt) >= 60 * 60,
+              await transcriber.isClearedAway, !needsSpeechModel, hasSpace() else { return }
+        lastPreparedAgainAt = Date()
+        prewarmModel()
+    }
+
+    private var lastPreparedAgainAt = Date.distantPast
 
     /// Everything that needs the speech model for itself takes its turn here:
     /// a warm-up in advance, a recording until the model is ready for it, and

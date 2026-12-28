@@ -143,9 +143,13 @@ struct RootView: View {
         // call that Seal picked up.
         if monitor.isRunning { place = .live }
         // Warm the speech model now, so that the words of the first recording
-        // have nothing to wait for.
-        monitor.prewarmModel()
-        jobs.getMissingWords(whenever: { !monitor.needsSpeechModel })
+        // have nothing to wait for. (A test run brings its own, and preparing
+        // this one for nothing would take it a minute and a half and over a
+        // gigabyte of the disk.)
+        if !LocalScribeApp.isRunningTests {
+            monitor.prewarmModel()
+            jobs.getMissingWords(whenever: { !monitor.needsSpeechModel })
+        }
         settings.appearance.apply()
         Cursor.watch()
         // One-time note for installs that predate the Free/Pro line

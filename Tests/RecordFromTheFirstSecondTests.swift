@@ -370,6 +370,70 @@ final class RecordFromTheFirstSecondTests: XCTestCase {
         return MeetingStore(directory: copy)
     }
 
+    // MARK: - When macOS has cleared the prepared model away
+
+    func testAModelThatWasClearedAwayIsPreparedAgain() async throws {
+        await model.becomeReady()
+        await monitor.prepareModelAgain { true }
+        XCTAssertFalse(monitor.needsSpeechModel, "it is still there")
+
+        await model.clearAway()
+        await monitor.prepareModelAgain { false }
+        XCTAssertFalse(monitor.needsSpeechModel, "it would only be cleared away again")
+
+        await monitor.prepareModelAgain { true }
+        try await until("it") { await model.events == ["load"] }
+        try await until("the end of it") { !monitor.needsSpeechModel }
+
+        await model.clearAway()
+        await monitor.prepareModelAgain { true }
+        XCTAssertFalse(monitor.needsSpeechModel, "not twice within the hour")
+    }
+
+    func testARecordingComesBeforePreparingAgain() async throws {
+        try await record()
+        await model.becomeReady()
+        await model.clearAway()
+        try await until("the model to be the recording's") { await model.events == ["begin", "load", "warm"] }
+        await monitor.prepareModelAgain { true }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let events = await model.events
+        XCTAssertEqual(events, ["begin", "load", "warm"])
+    }
+
+    /// Pressing Record in the middle of it is as slow as the rest of it takes,
+    /// and loses nothing.
+    func testRecordingWhileItIsPreparedAgain() async throws {
+        await model.clearAway()
+        await monitor.prepareModelAgain { true }
+        try await record()
+        await say("Are you there?")
+        XCTAssertEqual(said, [])
+        await model.becomeReady()
+        try await until("the words") { said == ["You: Are you there?"] }
+        let events = await model.events
+        XCTAssertEqual(events, ["load", "begin", "load", "warm"])
+    }
+
+    func testFilesThatWereThereAreMissed() throws {
+        let caches = root.appendingPathComponent("caches", isDirectory: true)
+        let model = caches.appendingPathComponent("26B131/ABCD/EF.bundle/H16S.bundle/main", isDirectory: true)
+        try FileManager.default.createDirectory(at: model, withIntermediateDirectories: true)
+        let files = ["model.anehash", "program.bnnsir"].map { model.appendingPathComponent($0) }
+        for file in files { try Data("prepared".utf8).write(to: file) }
+
+        let prepared = PreparedModel(in: caches)
+        XCTAssertFalse(prepared.isGone)
+        try Data("another model".utf8).write(to: caches.appendingPathComponent("26B131/other"))
+        XCTAssertFalse(prepared.isGone, "more is no loss")
+        try FileManager.default.removeItem(at: files[1])
+        XCTAssertTrue(prepared.isGone, "one of them is enough")
+        XCTAssertFalse(PreparedModel(in: caches).isGone, "it isn't missed for ever")
+
+        XCTAssertFalse(PreparedModel(in: root.appendingPathComponent("nothing")).isGone, "nothing was there to be missed")
+        XCTAssertFalse(PreparedModel(in: nil).isGone)
+    }
+
     // MARK: - Writing it down from the sound
 
     private func jobs(_ listen: @escaping MeetingJobs.Listening) -> MeetingJobs {
@@ -545,6 +609,9 @@ actor StandInModel: SpeechModel {
             throw Offline()
         }
         events.append("load")
+        // Preparing it again takes as long as it takes.
+        if isClearedAway, !ready { await withCheckedContinuation { waiting.append($0) } }
+        isClearedAway = false
     }
 
     func warmUp() async throws {
@@ -553,6 +620,8 @@ actor StandInModel: SpeechModel {
     }
 
     func releaseIfIdle(minIdle: TimeInterval) {}
+    private(set) var isClearedAway = false
+    func clearAway() { isClearedAway = true }
     func beginSession() { events.append("begin") }
     func endSession() { events.append("end") }
     func setLanguagePolicy(forced: String?, allowed: [String]) { language = forced }

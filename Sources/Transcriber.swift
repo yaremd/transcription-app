@@ -9,6 +9,8 @@ protocol SpeechModel: Actor {
     func load(candidates: [String]) async throws
     func warmUp() async throws
     func releaseIfIdle(minIdle: TimeInterval)
+    /// macOS has cleared away what it had prepared, so the next load is a slow one.
+    var isClearedAway: Bool { get }
     func beginSession()
     func endSession()
     func setLanguagePolicy(forced: String?, allowed: [String])
@@ -28,6 +30,8 @@ actor Transcriber: SpeechModel {
     private var language: String?          // ISO code like "uk"/"en"; nil = auto-detect
     private var allowedLanguages: [String] = []            // plausible codes in auto mode; empty = anything
     private(set) var loadedModel: String?
+    /// What macOS had prepared when the model was last loaded.
+    private var prepared: PreparedModel?
     private var vocabularyPrompt = ""      // custom terms joined into a Whisper prompt
     private var cachedVocabularyTokens: [Int]?
     private var detectedLanguage: [String: String] = [:]   // per source, in auto mode
@@ -134,14 +138,20 @@ actor Transcriber: SpeechModel {
 
     /// Finds the model for a speed, downloads it if it isn't here yet, and has
     /// macOS prepare it. A second or so, unless macOS has cleared its prepared
-    /// copy away, and then a minute or more. With the right model loaded there
-    /// is nothing to do; the other speed's is let go.
+    /// copy away, and then a minute or more. With the right model loaded, and
+    /// what was prepared still there, nothing is left to do; the other speed's
+    /// is let go.
     ///
     /// Not for two callers at once, nor while a recording still has words to
     /// be written down: `AudioMonitor` queues everything that needs the model
     /// (`modelQueue`).
     func load(candidates: [String]) async throws {
-        guard pipe == nil || loadedFor != candidates else { return }
+        let cleared = isClearedAway
+        guard pipe == nil || loadedFor != candidates || cleared else { return }
+        if cleared {
+            log.notice("macOS has cleared the prepared speech model away; preparing it again")
+            diagnostics?("speech model: macOS had cleared the prepared one away")
+        }
         reset()
         var lastError: Error?
         for name in candidates {
@@ -153,6 +163,7 @@ actor Transcriber: SpeechModel {
                 lastTranscribeAt = Date()
                 loadedModel = name
                 loadedFor = candidates
+                prepared = PreparedModel()
                 return
             } catch {
                 lastError = error
@@ -161,6 +172,10 @@ actor Transcriber: SpeechModel {
         throw lastError ?? NSError(domain: "Transcriber", code: -1,
                                    userInfo: [NSLocalizedDescriptionKey: "No transcription model could be loaded."])
     }
+
+    /// A model in memory doesn't miss what was cleared away. Once it is let
+    /// go, the next load does.
+    var isClearedAway: Bool { pipe?.modelState != .loaded && prepared?.isGone == true }
 
     /// Puts the loaded model into memory. `load` leaves that to the first
     /// words, which is all a warm-up in advance needs; a recording has to know
@@ -172,6 +187,7 @@ actor Transcriber: SpeechModel {
             try await serializedModelCall(timeout: 900) {
                 if pipe.modelState != .loaded { try await pipe.loadModels() }
             }
+            prepared = PreparedModel()
         }
         // Scanning the vocabulary once, now, beats stalling the first
         // Ukrainian utterance.
