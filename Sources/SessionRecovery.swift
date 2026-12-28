@@ -61,12 +61,16 @@ enum SessionRecovery {
 
             let checkpointURL = store.checkpointURL(for: id)
             if let data = try? Data(contentsOf: checkpointURL) {
-                if let checkpoint = try? decoder.decode(Meeting.self, from: data), checkpoint.id == id {
+                if var checkpoint = try? decoder.decode(Meeting.self, from: data), checkpoint.id == id {
+                    // What was still waiting for the speech model is written
+                    // down from the sound, when the meeting is opened. Without
+                    // the sound it is gone.
+                    if !store.hasAudio(for: id), !store.hasUnfinishedAudio(for: id) { checkpoint.unwritten = nil }
                     // A meeting already saved under this id outranks the
                     // checkpoint only when it is the later of the two: Stop
                     // saved it and the app ended before tidying up.
                     let saved = store.meetings.first { $0.id == id }
-                    if checkpoint.lines.isEmpty, (checkpoint.noteBlocks ?? []).isEmpty {
+                    if checkpoint.lines.isEmpty, (checkpoint.noteBlocks ?? []).isEmpty, checkpoint.unwritten != true {
                         try? fm.removeItem(at: checkpointURL)   // nothing said or typed; nothing to bring back
                     } else if let saved, saved.duration >= checkpoint.duration {
                         try? fm.removeItem(at: checkpointURL)
@@ -74,7 +78,7 @@ enum SessionRecovery {
                         try? fm.removeItem(at: checkpointURL)
                         recovered.append(checkpoint)
                         note(in: store.diagnosticsURL(for: id),
-                             "recovered at launch — the session never reached Stop; \(checkpoint.lines.count) line(s), \(Int(checkpoint.duration)) s")
+                             "recovered at launch — the session never reached Stop; \(checkpoint.lines.count) line(s), \(Int(checkpoint.duration)) s\(checkpoint.unwritten == true ? ", more in the sound" : "")")
                         log.notice("recovered an unfinished session: \(checkpoint.lines.count) lines, \(Int(checkpoint.duration)) s")
                     }
                     // A save that failed leaves the checkpoint for next time.

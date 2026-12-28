@@ -403,10 +403,13 @@ private struct SlideRow: View {
 struct HearingYou: View {
     let levels: AudioLevels
     let callAudioOn: Bool
+    /// The words are behind the sound: the speech model isn't ready yet.
+    let textIsLate: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("What's said will appear here, a few seconds after it's said.")
+            Text(textIsLate ? "Go ahead and talk, nothing is lost. What's said will appear here once the speech model is ready."
+                            : "What's said will appear here, a few seconds after it's said.")
                 .font(Theme.docBody)
                 .lineSpacing(Theme.docLineSpacing)
                 .foregroundStyle(.secondary)

@@ -142,9 +142,10 @@ struct RootView: View {
         // Opened while recording: from ⌘N with the window closed, or by a
         // call that Seal picked up.
         if monitor.isRunning { place = .live }
-        // Warm the speech model now, so the first recording hears its first
-        // words.
+        // Warm the speech model now, so that the words of the first recording
+        // have nothing to wait for.
         monitor.prewarmModel()
+        jobs.getMissingWords(whenever: { !monitor.needsSpeechModel })
         settings.appearance.apply()
         Cursor.watch()
         // One-time note for installs that predate the Free/Pro line

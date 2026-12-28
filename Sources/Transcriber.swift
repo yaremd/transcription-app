@@ -3,12 +3,28 @@ import os
 import OSLog
 import WhisperKit
 
+/// What a recording asks of the speech model. `Transcriber` is the model the
+/// app runs; tests put something quicker in its place.
+protocol SpeechModel: Actor {
+    func load(candidates: [String]) async throws
+    func warmUp() async throws
+    func releaseIfIdle(minIdle: TimeInterval)
+    func beginSession()
+    func endSession()
+    func setLanguagePolicy(forced: String?, allowed: [String])
+    func setVocabulary(_ terms: [String])
+    func setDiagnostics(_ sink: (@Sendable (String) -> Void)?)
+    func transcribe(_ samples: [Float], source: String, mode: TranscribeMode) async -> String
+}
+
 /// Thin actor around WhisperKit. Loads a multilingual Whisper model on-device
 /// and turns 16 kHz mono Float audio into text. Language can be forced (e.g.
 /// "uk") or auto-detected within a set of plausible languages. The actor
 /// serializes access so the mic and system-audio streams can share one model.
-actor Transcriber {
+actor Transcriber: SpeechModel {
     private var pipe: WhisperKit?
+    /// The speed it was loaded for, as that speed's list of models.
+    private var loadedFor: [String] = []
     private var language: String?          // ISO code like "uk"/"en"; nil = auto-detect
     private var allowedLanguages: [String] = []            // plausible codes in auto mode; empty = anything
     private(set) var loadedModel: String?
@@ -72,8 +88,6 @@ actor Transcriber {
         promptAbandoned = false
     }
 
-    var isLoaded: Bool { pipe != nil }
-
     /// `forced` pins every pass to one language. When nil, detection runs but
     /// is constrained to `allowed`: Whisper free-detects across 99 languages
     /// and, on short or accented audio, happily picks Malay or Korean — and
@@ -110,31 +124,35 @@ actor Transcriber {
         log.notice("released the speech model after \(Int(minIdle)) s idle; it reloads at the next recording")
     }
 
-    /// Unloads the current model so the next load() can pick a different one
-    /// (used when the user flips the Fast/Accurate switch).
-    func reset() {
+    /// Lets go of the current model.
+    private func reset() {
         pipe = nil
         loadedModel = nil
         cachedVocabularyTokens = nil   // the tokenizer changes with the new model
         cachedRussianMarkerTokens = nil
     }
 
+    /// Finds the model for a speed, downloads it if it isn't here yet, and has
+    /// macOS prepare it. A second or so, unless macOS has cleared its prepared
+    /// copy away, and then a minute or more. With the right model loaded there
+    /// is nothing to do; the other speed's is let go.
+    ///
+    /// Not for two callers at once, nor while a recording still has words to
+    /// be written down: `AudioMonitor` queues everything that needs the model
+    /// (`modelQueue`).
     func load(candidates: [String]) async throws {
-        guard pipe == nil else { return }
+        guard pipe == nil || loadedFor != candidates else { return }
+        reset()
         var lastError: Error?
         for name in candidates {
             do {
-                let loaded = try await WhisperKit(WhisperModelStore.config(model: name, prewarm: true))
-                pipe = loaded
+                pipe = try await WhisperKit(WhisperModelStore.config(model: name, prewarm: true))
                 // The idle clock starts now, not at the dawn of time: a model
                 // warmed for the next meeting is idle from its load, and must
                 // not look like it has been unused forever.
                 lastTranscribeAt = Date()
                 loadedModel = name
-                // Warm the Russian-marker suppress list while we're already in
-                // "loading" — scanning the vocabulary once beats stalling the
-                // first Ukrainian utterance.
-                _ = russianMarkerTokens(pipe: loaded)
+                loadedFor = candidates
                 return
             } catch {
                 lastError = error
@@ -142,6 +160,23 @@ actor Transcriber {
         }
         throw lastError ?? NSError(domain: "Transcriber", code: -1,
                                    userInfo: [NSLocalizedDescriptionKey: "No transcription model could be loaded."])
+    }
+
+    /// Puts the loaded model into memory. `load` leaves that to the first
+    /// words, which is all a warm-up in advance needs; a recording has to know
+    /// when the model can really take them, and to hear about it if it can't.
+    /// Under a second, unless macOS has cleared the prepared copy since.
+    func warmUp() async throws {
+        guard let pipe else { throw CancellationError() }
+        if pipe.modelState != .loaded {
+            try await serializedModelCall(timeout: 900) {
+                if pipe.modelState != .loaded { try await pipe.loadModels() }
+            }
+        }
+        // Scanning the vocabulary once, now, beats stalling the first
+        // Ukrainian utterance.
+        _ = russianMarkerTokens(pipe: pipe)
+        lastTranscribeAt = Date()
     }
 
     /// `source` keys the auto-detected language ("You" may speak a different

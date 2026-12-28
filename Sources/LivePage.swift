@@ -187,7 +187,7 @@ private struct SaidSoFar: View {
 
     var body: some View {
         if items.isEmpty {
-            HearingYou(levels: monitor.levels, callAudioOn: monitor.systemAudioOn)
+            HearingYou(levels: monitor.levels, callAudioOn: monitor.systemAudioOn, textIsLate: monitor.textIsLate)
         } else {
             let moments = TranscriptMoments(items: items)
             TranscriptColumn(moments: moments, highlighted: highlighted, stars: moments.stars(monitor.noteBlocks),

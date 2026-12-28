@@ -165,7 +165,10 @@ final class AudioMonitor: ObservableObject {
     /// nil when not recording. Set once per session, so watching it never
     /// re-renders anything on a per-second cadence.
     @Published var recordingStart: Date?
-    @Published var modelStatus = ""
+    /// What the pages say while a recording waits for the speech model: that
+    /// it is recording all the same, and when the words will come. Empty when
+    /// there is nothing to wait for.
+    @Published private(set) var modelStatus = ""
     @Published var errorMessage: String?
     /// Soft mic conditions (echo-cancellation restart, quiet input) — shown as
     /// a caption by the recording controls, separate from hard errors. A notice
@@ -203,17 +206,20 @@ final class AudioMonitor: ObservableObject {
     private var liveUtterance: [String: Int] = [:]   // which utterance each live line shows
     @Published var language: TranscriptLanguage = .auto {
         didSet {
-            let lang = language
-            Task { await transcriber.setLanguagePolicy(forced: lang.code, allowed: lang.allowedCodes) }
+            guard isRunning, let speech else { return }
+            speech.language = language
+            // One that is still waiting for the model hands it over when its
+            // turn comes (`getReady`).
+            guard speech.hasModel else { return }
+            Task { [transcriber, language] in
+                await transcriber.setLanguagePolicy(forced: language.code, allowed: language.allowedCodes)
+            }
         }
     }
     /// Chosen in Settings → Recording, and remembered. Never changed while a
-    /// recording runs: switching unloads the model the session is using.
+    /// recording runs. The next one loads the matching model (`Transcriber.load`).
     @Published var speed: TranscriptionSpeed = .saved {
-        didSet {
-            UserDefaults.standard.set(speed.rawValue, forKey: TranscriptionSpeed.defaultsKey)
-            Task { await transcriber.reset() }   // reload the matching model on next Start
-        }
+        didSet { UserDefaults.standard.set(speed.rawValue, forKey: TranscriptionSpeed.defaultsKey) }
     }
 
     /// What you type while it runs: timestamped lines, so each one anchors to
@@ -305,10 +311,12 @@ final class AudioMonitor: ObservableObject {
     private static let speechIdleUnloadAfter: TimeInterval = 30 * 60
     private static let speechIdleCheckEvery: TimeInterval = 5 * 60
 
-    init(store: MeetingStore, vocabulary: VocabularyStore, settings: AppSettings) {
+    init(store: MeetingStore, vocabulary: VocabularyStore, settings: AppSettings,
+         transcriber: any SpeechModel = Transcriber()) {
         self.store = store
         self.vocabulary = vocabulary
         self.settings = settings
+        self.transcriber = transcriber
         // On memory-tight Macs, free the speech model before the notes model
         // loads. The hook runs at each notes-model load and no-ops unless Whisper
         // is genuinely idle (not recording, and settled after the last meeting).
@@ -332,38 +340,19 @@ final class AudioMonitor: ObservableObject {
     private let speakerYou = "You"
     private let speakerOthers = "Others"
 
-    /// Echo guard: with the raw mic (no echo cancellation), call audio played
-    /// through speakers reaches the mic too, so the other side's phrase can
-    /// land twice — once as "Others", once as a ghost "You". Committed lines
-    /// are remembered briefly; a "You" line that closely matches a recent
-    /// "Others" line is dropped, and when the "Others" copy arrives *after*
-    /// the ghost, the already-shown ghost is removed retroactively.
-    private struct RecentCommit {
-        let id = UUID()
-        let speaker: String
-        let normalized: String
-        /// The utterance exactly as committed, so it can be pulled back out of
-        /// a turn that has since merged other utterances into it.
-        let fragment: String
-        let at: Date
-        let lineID: UUID
-    }
-    private var recentCommits: [RecentCommit] = []
-    private let echoWindowSeconds: TimeInterval = 12
-
-    /// A speaker's continuous turn reaches us as several utterances — the
-    /// stream cuts one at every 0.85 s pause — and shown as separate lines it
-    /// reads as stutter rather than speech. Utterances this close together are
-    /// rejoined into one turn, the way the offline polisher already does.
-    private let turnMergeGap: TimeInterval = 2.0
-    /// …but a turn stops absorbing once it is this long, so a speaker who
-    /// barely pauses still produces readable paragraphs instead of one wall.
-    private let turnMergeCharacterCap = 600
-
     private let mic = MicCapturer()
     private let system = SystemAudioCapturer()
-    private let transcriber = Transcriber()
+    private let transcriber: any SpeechModel
     private let notesGenerator = NotesGenerator()
+    /// The recording on the screen, from its first sound until the next one
+    /// starts. Nil for a scripted session, which has no sound to write down.
+    private var speech: SpeechSession?
+    /// Recordings that are over and still have words on their way.
+    private var unfinished: [SpeechSession] = []
+    /// The last thing in line for the speech model, and how many there are.
+    /// See `queueForModel`.
+    private var modelQueue: Task<Void, Never>?
+    private var inLineForModel = 0
     private var micStream: TranscriptionStream?
     private var systemStream: TranscriptionStream?
     private var micRecorder: SessionAudioRecorder?
@@ -414,8 +403,6 @@ final class AudioMonitor: ObservableObject {
     /// which needs nothing from the main thread, and so can be waited for
     /// even when the main thread is busy being asked to quit.
     private(set) var audioSettling: Task<Void, Never>?
-    /// The other half: what was being said when Stop came is in the meeting.
-    private var lastWords: Task<Void, Never>?
 
     /// This session's transcription decision trail, written next to the
     /// meeting. Always on: it is small, local, and the only thing that explains
@@ -465,15 +452,30 @@ final class AudioMonitor: ObservableObject {
         farSideSeconds >= farSideSecondsBeforeDoubt && micSeconds < micSecondsThatProveItHears
     }
 
-    /// Loads the transcription model in the background so the first ⌘N of the
-    /// app run starts hearing immediately instead of behind a warm-up.
+    /// Loads the transcription model in the background, so that the words of
+    /// the next recording have nothing to wait for.
     func prewarmModel() {
         let candidates = speed.modelCandidates
-        Task { [transcriber] in
-            guard !(await transcriber.isLoaded) else { return }
-            try? await transcriber.load(candidates: candidates)
+        queueForModel { [transcriber] in try? await transcriber.load(candidates: candidates) }
+    }
+
+    /// Everything that needs the speech model for itself takes its turn here:
+    /// a warm-up in advance, a recording until the model is ready for it, and
+    /// the end of a recording until its last word is written down. So nobody
+    /// loads a second copy beside the first, and the model never changes hands
+    /// in the middle of a sentence.
+    private func queueForModel(_ work: @escaping () async -> Void) {
+        let before = modelQueue
+        inLineForModel += 1
+        modelQueue = Task { [weak self] in
+            await before?.value
+            await work()
+            await MainActor.run { self?.inLineForModel -= 1 }
         }
     }
+
+    /// A recording is running, or somebody is in line for the model.
+    var needsSpeechModel: Bool { isRunning || inLineForModel > 0 }
 
     func toggle() { isRunning ? stop() : start() }
 
@@ -488,7 +490,7 @@ final class AudioMonitor: ObservableObject {
         // one stray click on New meeting recorded ten seconds of the room into
         // a scratch container. Demo runs never capture; the scripted session
         // (`beginDemoSession`) shows the live page without a microphone.
-        if DemoMode.isActive, ProcessInfo.processInfo.environment["SEAL_DEMO_ALLOW_CAPTURE"] != "1" {
+        if DemoMode.isActive, !isRehearsal, ProcessInfo.processInfo.environment["SEAL_DEMO_ALLOW_CAPTURE"] != "1" {
             if ProcessInfo.processInfo.environment["SEAL_DEMO_SCRIPT"] == "1" {
                 beginDemoSession(for: event)
             } else {
@@ -499,10 +501,12 @@ final class AudioMonitor: ObservableObject {
         #endif
         errorMessage = nil
         clearNotice()
+        speech = nil
+        modelStatus = ""
+        modelProblem = nil
         transcript = []
         liveLines = [:]
         liveUtterance = [:]
-        recentCommits = []
         voicedLock.lock()
         micVoicedSeconds = 0
         systemVoicedSeconds = 0
@@ -523,7 +527,8 @@ final class AudioMonitor: ObservableObject {
         // result names the session at save time; access was granted (or not)
         // back in Settings, never prompted here.
         begin(for: event)
-        if event == nil, settings.calendarContextEnabled, EntitlementService.shared?.allows(.calendarContext) == true {
+        if event == nil, !isRehearsal, settings.calendarContextEnabled,
+           EntitlementService.shared?.allows(.calendarContext) == true {
             let startedAt = sessionStart
             let startedID = currentMeetingID
             Task.detached { [weak self] in
@@ -541,36 +546,16 @@ final class AudioMonitor: ObservableObject {
         levels.system = 0
         lastAutoStar = [:]
         isRunning = true
-        startSlideCatcher()
+        if !isRehearsal { startSlideCatcher() }
 
-        // Load (and warm up) the model BEFORE capturing, so the first phrase
-        // isn't lost and the first transcription isn't slow. After the first
-        // time in a session the model is already loaded, so this is instant.
-        Task { [weak self] in
-            guard let self else { return }
-            if !(await self.transcriber.isLoaded) {
-                await MainActor.run { self.modelStatus = "Preparing the speech model…" }
-                do {
-                    try await self.transcriber.load(candidates: self.speed.modelCandidates)
-                } catch {
-                    await MainActor.run {
-                        self.appendError("Model load failed: \(error.localizedDescription)")
-                        self.modelStatus = ""
-                        self.isRunning = false
-                    }
-                    return
-                }
-            }
-            await self.transcriber.beginSession()
-            await self.transcriber.setLanguagePolicy(forced: self.language.code, allowed: self.language.allowedCodes)
-            await self.transcriber.setVocabulary(self.vocabulary.terms)
-            await MainActor.run {
-                guard self.isRunning else { return }   // user pressed Stop while loading
-                // Once capture is live the control bar itself is the proof —
-                // a lingering "ready" message would just be noise.
-                self.modelStatus = ""
-                self.beginCapture()
-            }
+        // The sound is kept from here on. The speech model may still have to
+        // get ready, and then the words catch up with the sound: waiting for
+        // it first, as this did until 2026-12, lost up to three minutes of a
+        // meeting on the days macOS had cleared its prepared copy away.
+        let id = currentMeetingID
+        Task { @MainActor [weak self] in
+            guard let self, self.isRunning, self.currentMeetingID == id else { return }   // stopped already
+            self.beginCapture()
         }
     }
 
@@ -580,12 +565,11 @@ final class AudioMonitor: ObservableObject {
         mic.preferredUID = settings.preferredMicUID.isEmpty ? nil : settings.preferredMicUID
         systemAudioOn = settings.captureSystemAudio
         diag.write("session start — speed=\(speed.rawValue) language=\(language.rawValue) keepAudio=\(settings.keepAudio) mic=\(settings.preferredMicUID.isEmpty ? "automatic" : settings.preferredMicName) systemAudio=\(settings.captureSystemAudio ? "on" : "off")")
-        Task { [transcriber] in
-            await transcriber.setDiagnostics { diag.write($0) }
-        }
 
-        micStream = makeStream(for: speakerYou)
-        systemStream = makeStream(for: speakerOthers)
+        let speech = makeSpeechSession(log: diag)
+        self.speech = speech
+        micStream = speech.you
+        systemStream = speech.others
         timeline = CaptureTimeline()
 
         // Keep the session's audio (locally, next to the meeting) so the
@@ -637,12 +621,129 @@ final class AudioMonitor: ObservableObject {
             }
         }
 
+        getReady(for: speech)
+        guard !isRehearsal else { return }
         do {
             try mic.start()
         } catch {
             appendError("Microphone: \(error.localizedDescription)")
         }
         if settings.captureSystemAudio { system.start() }
+    }
+
+    #if DEBUG
+    /// Set by tests, which play the microphone and the call themselves
+    /// (`hear`). Nothing on this Mac is listened to or looked at then, and no
+    /// other model is asked about what was said.
+    var isRehearsal = false
+
+    /// Sound, as if it had just been captured.
+    func hear(_ samples: [Float], from side: CaptureTimeline.Side) {
+        side == .microphone ? handleMic(samples) : handleSystem(samples)
+    }
+    #else
+    private let isRehearsal = false
+    #endif
+
+    // MARK: - Getting the speech model ready
+
+    /// How long a failed load is left alone before it is tried again.
+    /// (A variable only so tests needn't wait for it.)
+    static var modelRetryInterval: TimeInterval = 20
+
+    /// Gets the speech model ready for a recording that is already running,
+    /// and lets the words through that have been waiting for it.
+    ///
+    /// A model that won't load doesn't end the recording: the sound is being
+    /// kept, so it is tried again for as long as the recording runs. After
+    /// that the words are left to the sound (`MeetingJobs.writeDown`).
+    private func getReady(for speech: SpeechSession) {
+        let candidates = speed.modelCandidates, asked = Date()
+        queueForModel { [weak self, transcriber] in
+            // Asked for here, when it is this recording's turn, and not when
+            // the recording began: until now the model may have been writing
+            // down the one before.
+            guard !speech.gate.isAbandoned, let chosen = await self?.takeModel(for: speech) else {
+                return speech.gate.abandon()
+            }
+            await transcriber.beginSession()
+            await transcriber.setDiagnostics { [log = speech.log] in log.write($0) }
+            await transcriber.setLanguagePolicy(forced: chosen.language.code, allowed: chosen.language.allowedCodes)
+            await transcriber.setVocabulary(chosen.names)
+            while !speech.gate.isAbandoned {
+                do {
+                    try await transcriber.load(candidates: candidates)
+                    try await transcriber.warmUp()
+                    speech.log.write(String(format: "speech model ready after %.1fs", Date().timeIntervalSince(asked)))
+                    speech.gate.open()
+                    await self?.modelIsReady(for: speech)
+                    return
+                } catch {
+                    await self?.modelFailed(error, for: speech)
+                    guard !speech.gate.isAbandoned else { return }
+                    try? await Task.sleep(nanoseconds: UInt64(Self.modelRetryInterval * 1_000_000_000))
+                }
+            }
+        }
+        // On most days it is there within a few seconds, and that is not worth
+        // saying.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard let self, self.isRunning, self.speech === speech, !speech.gate.isOpen,
+                  self.modelProblem == nil else { return }
+            self.modelStatus = candidates.contains { WhisperModelStore.cachedFolder(for: $0) != nil }
+                ? "Recording already. The text will catch up in a few minutes."
+                : "Recording already. The text follows once the speech model has arrived, which happens only once."
+        }
+    }
+
+    @MainActor
+    private func takeModel(for speech: SpeechSession) -> (language: TranscriptLanguage, names: [String]) {
+        speech.hasModel = true
+        return (speech.language, vocabulary.terms)
+    }
+
+    @MainActor
+    private func modelIsReady(for speech: SpeechSession) {
+        if self.speech === speech {
+            modelStatus = ""
+            if let problem = modelProblem { takeBack(problem) }
+        }
+        noteProgress(of: speech)
+    }
+
+    /// Said once on the page, however often it is tried.
+    @MainActor
+    private func modelFailed(_ error: Error, for speech: SpeechSession) {
+        speech.log.write("speech model ERROR: \(error.localizedDescription)")
+        // Over, and the words are in the saved sound as well: nobody has to
+        // wait any longer. Without the sound, this is the only place they are.
+        if speech.words != nil, speech.keepsSound { return speech.gate.abandon() }
+        guard self.speech === speech, isRunning, modelProblem == nil else { return }
+        let problem = "The speech model couldn’t be loaded, so there is no text yet. Seal is recording and keeps trying. "
+            + error.localizedDescription.replacingOccurrences(of: "\n", with: " ")
+        modelProblem = problem
+        modelStatus = ""
+        appendError(problem)
+    }
+
+    /// What the page was told about a model that wouldn't load.
+    private var modelProblem: String?
+
+    /// The words are behind the sound, or not coming for now.
+    var textIsLate: Bool { !modelStatus.isEmpty || modelProblem != nil }
+
+    private func takeBack(_ problem: String) {
+        modelProblem = nil
+        let others = (errorMessage ?? "").components(separatedBy: "\n").filter { $0 != problem && !$0.isEmpty }
+        errorMessage = others.isEmpty ? nil : others.joined(separator: "\n")
+    }
+
+    /// The model is ready, or has written another line down. Once nothing is
+    /// waiting any more, the recording on disk no longer has to say that its
+    /// words are missing.
+    private func noteProgress(of speech: SpeechSession) {
+        if speech.catchesUp(), self.speech === speech { sessionChanged() }
     }
 
     /// Applies the microphone choice from Settings or the session popover.
@@ -672,12 +773,10 @@ final class AudioMonitor: ObservableObject {
     }
 
     /// Whether the session has anything a person would miss: something said,
-    /// or something typed. Seal's own stars alone are not.
+    /// written down or not, or something typed. Seal's own stars alone are
+    /// not.
     private var isWorthKeeping: Bool {
-        !transcript.isEmpty || noteBlocks.contains { block in
-            if case .flagged = NoteMark.parse(block.text) { return false }
-            return !block.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
+        !transcript.isEmpty || speech?.isUnwritten == true || noteBlocks.contains(where: \.isYours)
     }
 
     func stop() {
@@ -687,12 +786,11 @@ final class AudioMonitor: ObservableObject {
         if isDemoSession { endDemoSession(); return }
         #endif
         teardownCapture(flush: true)
-        Task { await transcriber.endSession() }   // recording done — Whisper may be freed for notes once idle
         sessionEnd = Date()
         // The meeting is saved: the checkpoint that stood in for it can go.
         // If the save failed it stays, and the next launch recovers from it.
         if persistCurrentSession() { store.removeCheckpoint(for: currentMeetingID) }
-        autoTitleCurrentSession()
+        suggestTitle(for: currentMeetingID)
         identifySpeakersAfterStop()
         finish()
     }
@@ -702,7 +800,7 @@ final class AudioMonitor: ObservableObject {
     /// them before it says that there is nothing to open.
     private func finish() {
         guard !isWorthKeeping else { return finishedMeetingID = currentMeetingID }
-        let meetingID = currentMeetingID, words = lastWords
+        let meetingID = currentMeetingID, words = speech?.words
         isFinishing = true
         Task { @MainActor [weak self] in
             await words?.value
@@ -718,18 +816,50 @@ final class AudioMonitor: ObservableObject {
                 // Nothing said and nothing typed saves nothing, and what was
                 // on the screen goes with it.
                 self.store.deleteFrames(for: meetingID)
-                if self.currentMeetingID == meetingID {
-                    self.showNotice("Seal didn't hear anyone speak, so there was no meeting to save.")
-                }
+                if self.currentMeetingID == meetingID { self.showNotice(Self.nobodySpoke) }
             }
         }
     }
 
-    /// The last words of a meeting that was just stopped, on their way. Nil
+    /// The words of a meeting that is over, still on their way into it. Nil
     /// for any other.
     func lastWords(of meeting: UUID) -> Task<Void, Never>? {
-        meeting == currentMeetingID && !isRunning ? lastWords : nil
+        unfinished.first { $0.id == meeting }?.words
     }
+
+    /// Everything said before Stop has been through the model, or been given
+    /// up on. What a meeting saved ahead of its words is still owed follows
+    /// here, once and with all of them.
+    private func wordsAreIn(of speech: SpeechSession) {
+        unfinished.removeAll { $0 === speech }
+        guard speech.savedAhead else { return }
+        // Nobody could wait for the words. The sound has them, and the meeting
+        // goes on saying that it lacks them: `MeetingJobs.writeDown`.
+        guard !speech.gate.isAbandoned else { return }
+        store.update(speech.id) { $0.unwritten = nil }
+        guard let meeting = store.meetings.first(where: { $0.id == speech.id }) else { return }
+        guard meeting.isBlank else { return suggestTitle(for: speech.id) }
+        // Somebody pressed Record and then Stop, and what the microphone took
+        // for a voice wasn't one. A longer recording stays, with its sound:
+        // that nothing could be made out of it isn't proof that nothing was
+        // said.
+        guard meeting.duration < 60 || !speech.keepsSound else { return }
+        store.delete(meeting)
+        if !isRunning, self.speech === speech { showNotice(Self.nobodySpoke) }
+    }
+
+    private static let nobodySpoke = "Seal didn't hear anyone speak, so there was no meeting to save."
+
+    /// Seal is quitting, and that can't wait for a model that is still being
+    /// prepared. Words that are in the saved sound are left to the next
+    /// launch, which writes them down from there.
+    func stopWaitingForWords() {
+        for speech in unfinished where speech.savedAhead && speech.keepsSound { speech.gate.abandon() }
+    }
+
+    /// Words that would be gone if Seal quit now: not written down yet, and
+    /// with "Keep meeting audio" off there is no sound to do it from later.
+    var hasWordsOnlyInMemory: Bool { unfinished.contains { $0.savedAhead && !$0.keepsSound } }
 
     /// After Stop: tell the far side's voices apart in the saved system audio
     /// and write them onto the meeting's lines. Fire-and-forget on purpose —
@@ -738,25 +868,27 @@ final class AudioMonitor: ObservableObject {
     /// First ever run downloads the diarization models, like Whisper's.
     private func identifySpeakersAfterStop() {
         let meetingID = currentMeetingID
-        guard settings.keepAudio,
-              transcript.contains(where: { $0.speaker == speakerOthers }) else { return }
+        guard settings.keepAudio, !isRehearsal else { return }
         // Speaker identification is on the Pro side of the line (during the
         // trial it's on for everyone). The manual button carries the same
         // gate, plus the upgrade sheet.
         guard EntitlementService.shared?.allows(.speakerSplit) == true else { return }
-        let diag = diagnosticsLog
+        let log = speech?.log
         // The call audio only becomes its final file once the session has
-        // settled — and by then the last lines said are in the meeting too.
+        // settled — and by then the last lines said are in the meeting too,
+        // unless it was left to the sound (`stopWaitingForWords`).
         let settled = settling
         Task { @MainActor [weak self] in
             await settled?.value
-            guard let self else { return }
+            guard let self, let meeting = self.store.meetings.first(where: { $0.id == meetingID }),
+                  meeting.unwritten != true, meeting.lines.contains(where: { $0.speaker == self.speakerOthers })
+            else { return }
             if let problem = await SpeakerLabeler.identify(meetingID: meetingID, store: self.store) {
-                diag?.write("diarize: \(problem)")
+                log?.write("diarize: \(problem)")
             } else if let meeting = self.store.meetings.first(where: { $0.id == meetingID }) {
                 let voices = SpeakerLabeler.voices(in: meeting.lines)
                 let labeled = meeting.lines.filter { $0.voice != nil }.count
-                diag?.write("diarize: \(voices.count) voice(s), \(labeled) lines labeled")
+                log?.write("diarize: \(voices.count) voice(s), \(labeled) lines labeled")
             }
         }
     }
@@ -771,10 +903,10 @@ final class AudioMonitor: ObservableObject {
         guard !transcript.isEmpty || !noteBlocks.isEmpty || !liveLines.isEmpty else { return }
         currentMeetingID = UUID()
         titlingMeetingID = nil
+        speech = nil
         transcript = []
         liveLines = [:]
         liveUtterance = [:]
-        recentCommits = []
         noteBlocks = []
         liveTitle = ""
         frames = []
@@ -787,14 +919,15 @@ final class AudioMonitor: ObservableObject {
     /// hands-off: it only ever replaces the placeholder title, so a name the
     /// user typed is never overwritten. Silent on failure (e.g. Ollama not
     /// running) — the placeholder simply remains.
-    private func autoTitleCurrentSession() {
-        let meetingID = currentMeetingID
-        let text = transcript.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
+    private func suggestTitle(for meetingID: UUID) {
+        // One that was saved ahead of its words is named when it has them all.
+        guard let meeting = store.meetings.first(where: { $0.id == meetingID }), !isRehearsal,
+              meeting.title == Meeting.defaultTitle, meeting.unwritten != true else { return }
+        let text = meeting.lines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
         guard text.count >= 80 else { return }   // too little content to name
-        guard store.meetings.first(where: { $0.id == meetingID })?.title == Meeting.defaultTitle else { return }
         guard titlingMeetingID != meetingID else { return }   // one attempt at a time
         titlingMeetingID = meetingID
-        let hint = language.notesHint
+        let hint = (TranscriptLanguage(rawValue: meeting.language) ?? language).notesHint
         // Titles are a quick job — run them on the light model, not the heavy
         // notes model, so a name appears fast.
         let backend: NotesBackend = settings.usingCloudNotes
@@ -858,7 +991,7 @@ final class AudioMonitor: ObservableObject {
     /// Ends capture. `flush` is true for Stop — what is buffered is transcribed
     /// and the audio kept — and false for Discard, which keeps nothing.
     private func teardownCapture(flush: Bool) {
-        isRunning = false   // set first so an in-flight model-load Task won't start capture
+        isRunning = false   // set first, so that a capture that hasn't begun yet won't
         isPaused = false
         checkpointTask?.cancel()
         checkpointTask = nil
@@ -876,13 +1009,12 @@ final class AudioMonitor: ObservableObject {
         let recorders = [micRecorder, systemRecorder].compactMap { $0 }
         micRecorder = nil
         systemRecorder = nil
-        if flush {
-            micStream?.flush()
-            systemStream?.flush()
-        }
-        let streams = flush ? [micStream, systemStream].compactMap { $0 } : []
+        let speech = speech
+        if flush { speech?.close() } else { speech?.gate.abandon() }
         micStream = nil
         systemStream = nil
+        modelStatus = ""
+        if let problem = modelProblem { takeBack(problem) }
         // What the session still has in flight after this returns: its audio
         // being closed and repackaged (or removed), and the final pass over
         // whatever was being said. `settling` is how anything waits for both.
@@ -899,13 +1031,34 @@ final class AudioMonitor: ObservableObject {
             marker?.release()
         }
         audioSettling = audio
+        // Words that still have to wait for the model are work the user asked
+        // for, as the recording was, and macOS mustn't nap it.
+        let activity = speech?.savedAhead == true
+            ? ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Writing down a meeting") : nil
         let words = Task {
-            for stream in streams { await stream.drain() }
+            await speech?.drain()
+            // Whoever waits for words that were left to the sound looks for
+            // the sound next.
+            if speech?.savedAhead == true { await audio.value }
             // A commit reports on the main queue; one turn of it and the last
             // line is in the transcript, and saved.
-            await MainActor.run {}
+            await MainActor.run { [weak self] in
+                if flush, let speech { self?.wordsAreIn(of: speech) }
+            }
+            if let activity { ProcessInfo.processInfo.endActivity(activity) }
         }
-        lastWords = words
+        if let speech {
+            speech.words = words
+            if flush { unfinished.append(speech) }
+            // The model is this recording's until then, and may be let go or
+            // work for the next one afterwards.
+            queueForModel { [transcriber] in
+                await words.value
+                await transcriber.endSession()
+                await transcriber.setDiagnostics(nil)
+                speech.log.write("session end")
+            }
+        }
         settling = Task { [store] in
             await audio.value
             await MainActor.run { store.audioDidChange() }
@@ -915,15 +1068,7 @@ final class AudioMonitor: ObservableObject {
         levels.system = 0
         recordingStart = nil
         clearNotice()
-        // Detach the tap before closing, so a straggling final pass can't write
-        // into a closed file. Closing is idempotent either way.
-        let finished = diagnosticsLog
-        diagnosticsLog = nil
-        Task { [transcriber] in
-            await transcriber.setDiagnostics(nil)
-            finished?.write("session end")
-            finished?.close()
-        }
+        diagnosticsLog = nil   // closed once nothing writes to it any more
     }
 
     // MARK: - Screen captures
@@ -1074,6 +1219,7 @@ final class AudioMonitor: ObservableObject {
         guard !isRunning else { return }
         errorMessage = nil
         clearNotice()
+        speech = nil
         transcript = []
         liveLines = [:]
         noteBlocks = []
@@ -1157,19 +1303,19 @@ final class AudioMonitor: ObservableObject {
     /// for its first words, or has been deleted, and then it stays deleted.
     func saveLateLine() {
         if store.meetings.contains(where: { $0.id == currentMeetingID }) {
-            store.update(currentMeetingID) { $0.lines = storedLines }
+            store.update(currentMeetingID) { $0.lines = Self.stored(transcript) }
         } else if isFinishing {
             persistCurrentSession()
         }
-        autoTitleCurrentSession()   // there is more to go by now
+        suggestTitle(for: currentMeetingID)   // there is more to go by now
     }
 
     /// The transcript as a saved meeting keeps it. Each line's time is what
     /// lets a note jump to the moment it was written in, and its id is what
     /// Ask's conversation remembers it by, so the saved copy goes on with the
     /// conversation the live one began.
-    private var storedLines: [StoredLine] {
-        transcript.map {
+    private static func stored(_ lines: [TranscriptLine]) -> [StoredLine] {
+        lines.map {
             StoredLine(id: $0.id, speaker: $0.speaker, text: $0.text, at: $0.at,
                        start: $0.startOffset, end: $0.endOffset)
         }
@@ -1239,62 +1385,81 @@ final class AudioMonitor: ObservableObject {
             date: sessionStart,
             duration: max(0, end.timeIntervalSince(sessionStart)),
             language: language.rawValue,
-            lines: storedLines,
+            lines: Self.stored(transcript),
             notes: "",
             userNotes: yours.isEmpty ? nil : yours,
             noteBlocks: noteBlocks.isEmpty ? nil : noteBlocks,
             calendarTitle: sessionEvent?.title,
             calendarAttendees: sessionEvent?.attendees,
-            frames: frames.isEmpty ? nil : frames)
+            frames: frames.isEmpty ? nil : frames,
+            unwritten: speech?.isUnwritten == true ? true : nil)
         // Checkbox notes taken during the call flow into the action items.
         meeting.syncActionItems(fromNoteBlocks: meeting.noteBlocks)
         return meeting
     }
 
-    private func makeStream(for speaker: String) -> TranscriptionStream {
-        // The stream belongs to THIS session's meeting. If a slow final pass
-        // lands after the screen was reset (or a new session started), its
-        // line goes straight into the stored meeting, not the fresh screen.
-        let sessionMeetingID = currentMeetingID
-        let stream = TranscriptionStream(label: speaker) { [transcriber] samples, mode in
-            await transcriber.transcribe(samples, source: speaker, mode: mode)
-        }
-        if let diagnosticsLog { stream.diagnostics = { diagnosticsLog.write($0) } }
-        stream.onLive = { [weak self] id, text in
-            DispatchQueue.main.async {
-                guard let self, self.isRunning, !self.discarding,
-                      self.currentMeetingID == sessionMeetingID else { return }
-                self.liveLines[speaker] = text
-                self.liveUtterance[speaker] = id
+    /// The way from sound to words for THIS recording. What comes out of it
+    /// belongs to this recording's meeting, also when another one is on the
+    /// screen by the time a slow pass lands.
+    private func makeSpeechSession(log: DiagnosticsLog) -> SpeechSession {
+        let speech = SpeechSession(id: currentMeetingID, log: log, language: language, keepsSound: settings.keepAudio,
+                                   transcriber: transcriber, sides: (you: speakerYou, others: speakerOthers))
+        for (stream, speaker) in [(speech.you, speakerYou), (speech.others, speakerOthers)] {
+            stream.diagnostics = { [log] in log.write($0) }
+            stream.onWaiting = { [weak self, weak speech] in
+                DispatchQueue.main.async {
+                    // The recording on disk has to know that there is more in
+                    // its sound than in its transcript.
+                    guard let self, let speech, self.speech === speech, speech.isUnwritten else { return }
+                    self.sessionChanged()
+                }
             }
-        }
-        stream.onCommit = { [weak self] id, rawText, timing in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                // Names are repaired here, at the one point every finished line
-                // passes through, so the live transcript, the notes, the title
-                // and the saved meeting all see the same corrected text.
-                let text = rawText.map { self.correctingNames($0) }
-                guard self.currentMeetingID == sessionMeetingID else {
-                    // Straggler from a session no longer on screen.
-                    if let text, !text.isEmpty {
-                        self.appendToStoredMeeting(sessionMeetingID, speaker: speaker,
-                                                   text: text, at: timing.start)
+            stream.onLive = { [weak self, weak speech] id, text in
+                DispatchQueue.main.async {
+                    guard let self, let speech, self.speech === speech, self.isRunning, !self.discarding else { return }
+                    self.liveLines[speaker] = text
+                    self.liveUtterance[speaker] = id
+                }
+            }
+            stream.onCommit = { [weak self, weak speech] id, rawText, timing in
+                DispatchQueue.main.async {
+                    guard let self, let speech else { return }
+                    if self.speech === speech, let shown = self.liveUtterance[speaker], shown <= id {
+                        // Clear the live preview only if it still shows this
+                        // utterance — never wipe the preview of the next
+                        // utterance already underway.
+                        self.liveLines[speaker] = nil
+                        self.liveUtterance[speaker] = nil
                     }
-                    return
+                    if let rawText { self.write(rawText, from: speaker, timing: timing, in: speech) }   // nil is silence
+                    self.noteProgress(of: speech)
                 }
-                // Clear the live preview only if it still shows this utterance —
-                // never wipe the preview of the next utterance already underway.
-                if let shown = self.liveUtterance[speaker], shown <= id {
-                    self.liveLines[speaker] = nil
-                    self.liveUtterance[speaker] = nil
-                }
-                guard let text, !self.discarding else { return }   // silence, or dropped session
-                self.commitLine(speaker: speaker, text: text, timing: timing)
-                if !self.isRunning { self.saveLateLine() }
             }
         }
-        return stream
+        return speech
+    }
+
+    /// Takes a finished line into the conversation it was said in, and that to
+    /// wherever it is shown or kept.
+    private func write(_ rawText: String, from speaker: String, timing: UtteranceTiming, in speech: SpeechSession) {
+        let isOnScreen = self.speech === speech
+        if isOnScreen, discarding { return }
+        // Names are repaired here, at the one point every finished line
+        // passes through, so the live transcript, the notes, the title
+        // and the saved meeting all see the same corrected text.
+        let text = correctingNames(rawText, log: speech.log)
+        guard !text.isEmpty,
+              speech.conversation.add(speaker: speaker, isYou: speaker == speakerYou, text: text, timing: timing)
+        else { return }
+        if isOnScreen {
+            transcript = speech.conversation.lines
+            considerAutoStar(text, speaker: speaker, at: timing.start)
+            if !isRunning { saveLateLine() }
+        } else {
+            store.update(speech.id) { $0.lines = Self.stored(speech.conversation.lines) }
+        }
+        // Deleted while its words were still coming: nobody needs the rest.
+        if speech.savedAhead, !store.meetings.contains(where: { $0.id == speech.id }) { speech.gate.abandon() }
     }
 
     /// Repairs the spelling of the user's known names in one finished line.
@@ -1305,56 +1470,14 @@ final class AudioMonitor: ObservableObject {
     /// Fixing the text afterwards is a string scan that cannot lose a line —
     /// and every substitution is written to the meeting's diagnostics, so a
     /// transcript never changes in a way no one can check.
-    private func correctingNames(_ text: String) -> String {
+    private func correctingNames(_ text: String, log: DiagnosticsLog) -> String {
         let terms = vocabulary.terms
         guard !terms.isEmpty else { return text }
         let (corrected, found) = NameCorrector.correcting(text, names: terms)
         for correction in found {
-            diagnosticsLog?.write("name: \"\(correction.heard)\" -> \"\(correction.name)\"")
+            log.write("name: \"\(correction.heard)\" -> \"\(correction.name)\"")
         }
         return corrected
-    }
-
-    /// Appends a straggler line to an already-saved meeting (no echo dedupe —
-    /// by this point the session is closed and the line was worth keeping).
-    private func appendToStoredMeeting(_ meetingID: UUID, speaker: String, text: String, at: Date) {
-        guard var meeting = store.meetings.first(where: { $0.id == meetingID }) else { return }
-        meeting.lines.append(StoredLine(speaker: speaker, text: text, at: at))
-        store.save(meeting)
-    }
-
-    /// Places a final line in the transcript: at the moment it was spoken,
-    /// merged into the speaker's turn when it continues one, and dropped
-    /// outright when it is only the mic's echo of the call audio.
-    private func commitLine(speaker: String, text: String, timing: UtteranceTiming) {
-        let now = Date()
-        recentCommits.removeAll { now.timeIntervalSince($0.at) > echoWindowSeconds }
-        let normalized = AudioMonitor.normalizedForEcho(text)
-
-        if speaker == speakerYou {
-            // The call's phrase already landed as "Others"; this is its echo.
-            let isGhost = recentCommits.contains {
-                $0.speaker == speakerOthers && AudioMonitor.isEchoPair(normalized, $0.normalized)
-            }
-            if isGhost { return }
-        } else {
-            // The echo transcribed *faster* than the real thing: remove the
-            // ghost "You" copy that is already on screen.
-            let ghosts = recentCommits.filter {
-                $0.speaker == speakerYou && AudioMonitor.isEchoPair(normalized, $0.normalized)
-            }
-            if !ghosts.isEmpty {
-                ghosts.forEach(removeGhostFragment)
-                let ghostIDs = Set(ghosts.map(\.id))
-                recentCommits.removeAll { ghostIDs.contains($0.id) }
-            }
-        }
-
-        let lineID = transcript.place(speaker: speaker, text: text, timing: timing,
-                                      mergeGap: turnMergeGap, characterCap: turnMergeCharacterCap)
-        recentCommits.append(RecentCommit(speaker: speaker, normalized: normalized,
-                                          fragment: text, at: now, lineID: lineID))
-        considerAutoStar(text, speaker: speaker, at: timing.start)
     }
 
     /// Stars a moment worth finding again, on Seal's own (see `AutoStar`):
@@ -1380,15 +1503,6 @@ final class AudioMonitor: ObservableObject {
         lastAutoStar[hit.reason] = at
         noteBlocks.append(NoteBlock(text: AutoStar.noteText(for: hit), at: at))
         diagnosticsLog?.write("star: \(hit.reason.rawValue)")
-    }
-
-    /// Pulls one echoed utterance back out of the transcript. Its turn may have
-    /// merged other utterances in since, so only the matching fragment goes —
-    /// the line survives unless that fragment was all of it.
-    private func removeGhostFragment(_ ghost: RecentCommit) {
-        guard let index = transcript.firstIndex(where: { $0.id == ghost.lineID }) else { return }
-        transcript[index].fragments.removeAll { $0 == ghost.fragment }
-        if transcript[index].fragments.isEmpty { transcript.remove(at: index) }
     }
 
     /// Lowercased, punctuation-free, single-spaced text for echo comparison.

@@ -36,6 +36,8 @@ final class SealAppDelegate: NSObject, NSApplicationDelegate {
         // the audio being closed into its final file, the last sentence
         // being transcribed — is waited for, briefly, before the app goes.
         if monitor.isRunning { monitor.stop() }
+        guard Self.missingWordsAllowQuit(monitor) else { return .terminateCancel }
+        monitor.stopWaitingForWords()
         Self.replyOnceSettled(monitor)
         return .terminateLater
     }
@@ -91,6 +93,21 @@ final class SealAppDelegate: NSObject, NSApplicationDelegate {
             }
             CFRunLoopWakeUp(CFRunLoopGetMain())
         }
+    }
+
+    /// Words that still wait for the speech model are written down at the next
+    /// launch, from the saved sound. Without it they are only in memory, and
+    /// quitting is the user's call.
+    private static func missingWordsAllowQuit(_ monitor: AudioMonitor) -> Bool {
+        guard monitor.hasWordsOnlyInMemory else { return true }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Seal is still writing down what was said"
+        alert.informativeText = "It should be done in a few minutes. This meeting’s audio isn’t kept, so if you quit now, the words that are still missing will be lost."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Quit Anyway")
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     /// A meeting the disk refused earlier exists only in memory. One more
