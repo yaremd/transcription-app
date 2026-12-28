@@ -4,9 +4,8 @@ import Foundation
 ///
 /// A recording used to start listening only once the model was loaded. On most
 /// days that is a second. But macOS clears away the prepared copy of the model
-/// when the disk runs nearly full, and preparing it again takes a minute or
-/// more, during which nothing was recorded at all: 7 of 97 recordings on one
-/// Mac had lost between 87 and 184 seconds of their beginning that way (found
+/// when the disk runs nearly full, and preparing it again takes between a
+/// minute and three, during which nothing was recorded at all (found
 /// 2026-12-28). Now the sound is kept from the first second. The streams cut it
 /// into utterances as they always do, and the utterances wait here, in the
 /// order they were spoken.

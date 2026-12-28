@@ -12,6 +12,11 @@ import Foundation
 /// So Seal remembers which files there were when the model was last ready, and
 /// looks now and then whether they are still there. See
 /// `AudioMonitor.prepareModelAgain`.
+///
+/// The Neural Engine keeps the larger part in a place of its own, which no app
+/// can look into. macOS has cleared both together whenever it was watched
+/// doing it. Should that part ever go alone, the next recording finds out, and
+/// its words come late.
 struct PreparedModel {
     /// Where Core ML keeps them. All of the app's models are in there, and
     /// nothing says which file belongs to which. One of the others missing

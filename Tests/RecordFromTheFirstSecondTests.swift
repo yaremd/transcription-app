@@ -9,9 +9,9 @@ import XCTest
 ///
 /// Until 2026-12 it waited for the model first. That is a second on most days,
 /// but macOS clears the prepared copy of the model away when the disk runs
-/// full, and then it is a minute and a half: 7 of 97 recordings on one Mac had
-/// lost that much of their beginning. These tests play the microphone, the
-/// call and the model themselves.
+/// full, and then it is a minute and a half, or three, and that much of the
+/// beginning was lost. These tests play the microphone, the call and the model
+/// themselves.
 @MainActor
 final class RecordFromTheFirstSecondTests: XCTestCase {
     private var root: URL!
