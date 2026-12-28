@@ -119,7 +119,10 @@ enum DemoDriver {
         case "windows":
             say(NSApp.windows.map { "\($0.windowNumber) \(type(of: $0)) \($0.frame) visible=\($0.isVisible) key=\($0.isKeyWindow)" }
                 .joined(separator: "\n"))
-        case "menu": openMenu(rest)
+        case "read": await read(rest, numbers)
+        case "pick":
+            if let item = found[rest], let action = item.action { NSApp.sendAction(action, to: item.target, from: item) } else { say("no item \(rest)") }
+            await pause(0.4)
         default: say("? \(line)")
         }
         say("· \(line)")
@@ -218,18 +221,42 @@ enum DemoDriver {
         return nil
     }
 
-    /// Opens the toolbar menu with this help text by clicking it, which is
-    /// the only way to a SwiftUI menu.
-    private static func openMenu(_ name: String) {
-        guard let root = window?.contentView?.superview, let button = popUp(name, in: root) else { return say("no menu \(name)") }
-        let middle = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
-        mouse(.leftMouseDown, middle.x, (window?.frame.height ?? 0) - middle.y)
-    }
+    /// The entries of the last menu that was read, by their titles.
+    private static var found: [String: NSMenuItem] = [:]
 
-    private static func popUp(_ name: String, in view: NSView) -> NSView? {
-        if view is NSPopUpButton || view is NSControl, view.toolTip == name || view.accessibilityLabel() == name { return view }
-        for child in view.subviews { if let found = popUp(name, in: child) { return found } }
-        return nil
+    /// What a menu says, without opening it over somebody's work: the one a
+    /// click at x y brings, or with "right" in front a right click. The run
+    /// has to be started with the helper that holds menus back and posts
+    /// them here instead.
+    private static func read(_ name: String, _ place: [Double]) async {
+        guard place.count == 2 else { return }
+        var held: NSMenu?
+        let hold = NotificationCenter.default.addObserver(forName: .init("SealDemoMenu"), object: nil, queue: nil) { note in
+            held = note.object as? NSMenu
+        }
+        let right = name.hasPrefix("right")
+        mouse(right ? .rightMouseDown : .leftMouseDown, place[0], place[1])
+        // An open menu would have taken the end of a right click.
+        if !right { mouse(.leftMouseUp, place[0], place[1]) }
+        await pause(0.5)
+        NotificationCenter.default.removeObserver(hold)
+        guard let menu = held else { return say("no menu \(name)") }
+        found = [:]
+        func lines(_ menu: NSMenu, _ depth: Int) -> [String] {
+            menu.delegate?.menuNeedsUpdate?(menu)
+            menu.delegate?.menuWillOpen?(menu)
+            menu.update()
+            defer { menu.delegate?.menuDidClose?(menu) }
+            return menu.items.flatMap { item -> [String] in
+                let indent = String(repeating: "    ", count: depth)
+                if item.isSeparatorItem { return ["\(indent)---"] }
+                found[item.title] = item
+                let mark = item.state == .on ? "[x] " : ""
+                let line = "\(indent)\(mark)\(item.title)\(item.image == nil ? "" : " *")\(item.isEnabled ? "" : " (off)")\(item.keyEquivalent.isEmpty ? "" : " key \(item.keyEquivalent)")"
+                return [line] + (item.submenu.map { lines($0, depth + 1) } ?? [])
+            }
+        }
+        say("menu \(name):\n" + lines(menu, 0).joined(separator: "\n"))
     }
 
     private static func describe(_ what: String) -> String {

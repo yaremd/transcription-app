@@ -10,7 +10,7 @@ import AppKit
 /// Where the cursor goes, among the lines of a page.
 @MainActor
 final class LineCursor: ObservableObject {
-    enum Place {
+    enum Place: Equatable {
         case start, end, at(Int)
         /// As far across the screen as it was in the line it comes from: the
         /// one over this, or the one under it.
@@ -31,6 +31,8 @@ final class LineCursor: ObservableObject {
             waiting = (line, place)
         }
     }
+
+    func go(to landing: LineLanding) { go(to: landing.line, landing.place) }
 
     func isIn(_ line: UUID) -> Bool {
         guard let view = lines[line]?.view else { return false }
@@ -460,6 +462,8 @@ final class LineTextView: NSTextView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu()
+        // A line of notes isn't set in columns.
+        menu.items.removeAll { $0.submenu?.items.contains { $0.action == #selector(changeLayoutOrientation(_:)) } == true }
         guard !actions.isEmpty else { return menu }
         menu.insertItem(.separator(), at: 0)
         for action in actions.reversed() {

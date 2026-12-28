@@ -79,11 +79,11 @@ struct YourLines: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(shown) { block in
                 YourLine(block: block, cursor: cursor, jump: jump, change: { set(block.id, to: $0) },
-                         remove: { remove(block.id) }, keys: keys(for: block.id))
+                         remove: { blocks.remove(block.id) }, keys: keys(for: block.id))
             }
             if let draft {
                 DraftLine(line: draft.line, prompt: shown.isEmpty ? draft.prompt : "", cursor: cursor, keep: draft.enter,
-                          append: { append($0, before: blocks.endIndex) },
+                          append: append,
                           move: { step, place in move(from: Draft.id, by: step, to: place) })
                     .id(Draft.id)
             }
@@ -100,84 +100,48 @@ struct YourLines: View {
                  left: { leave(id) })
     }
 
-    private func index(_ id: UUID) -> Int? { blocks.firstIndex { $0.id == id } }
-
     private func set(_ id: UUID, to text: String) {
-        if let index = index(id) { blocks[index].text = text }
+        if let index = blocks.place(of: id) { blocks[index].text = text }
     }
 
-    private func remove(_ id: UUID) { blocks.removeAll { $0.id == id } }
-
     private func type(_ words: String, in id: UUID) -> String {
-        guard let index = index(id) else { return words }
-        let (text, shown) = NoteMark.typed(words, on: blocks[index].text)
-        if !shows(NoteBlock(text: text, at: blocks[index].at)) {
-            remove(id)
+        let shown = blocks.type(words, in: id)
+        if let block = blocks.first(where: { $0.id == id }), !shows(block) {
+            blocks.remove(id)
             becameStep(shown)
-            return shown
         }
-        blocks[index].text = text
         return shown
     }
 
-    /// Return. What stood after the cursor goes to a line of its own, with
-    /// the same mark and the same moment.
     private func enter(_ before: String, _ after: String, in id: UUID) -> String? {
-        guard let index = index(id) else { return nil }
-        let mark = NoteMark.parse(blocks[index].text)
-        if before.isEmpty, after.isEmpty, !mark.isStar {
-            // On an empty line it ends the list, and then the typing.
-            if case .plain = mark {
-                if !move(from: id, by: 1, to: .start) { cursor.leave() }
-            } else {
-                blocks[index].text = ""
-            }
+        switch blocks.enter(before, after, in: id) {
+        case .split(let stays, let landing):
+            cursor.go(to: landing)
+            return stays
+        case .ended:
+            cursor.leave()
+            return nil
+        case .unmarked, nil:
             return nil
         }
-        // At the start of a line the new one opens over it.
-        let isOver = before.isEmpty && !after.isEmpty
-        let line = NoteBlock(text: mark.next(isOver ? "" : after), at: blocks[index].at)
-        if !isOver { blocks[index].text = mark.marking(before) }
-        blocks.insert(line, at: isOver ? index : index + 1)
-        cursor.go(to: line.id, .start)
-        return isOver ? nil : before
     }
 
     private func paste(_ before: String, _ lines: [String], _ after: String, in id: UUID) -> String {
-        guard let index = index(id), let first = lines.first, let last = lines.last else { return before + after }
-        let mark = NoteMark.parse(blocks[index].text)
-        let (text, shown) = NoteMark.typed(before + NoteMark.pasted(first), on: blocks[index].text)
-        var more = lines.dropFirst().map { NoteBlock(text: mark.following($0), at: blocks[index].at) }
-        blocks[index].text = text
-        if let end = more.indices.last {
-            more[end].text += after
-            cursor.go(to: more[end].id, .at(NoteMark.parse(mark.following(last)).words.utf16.count))
-        }
-        blocks.insert(contentsOf: more, at: index + 1)
-        return shown
+        let (stays, landing) = blocks.paste(before, lines, after, in: id)
+        if let landing { cursor.go(to: landing) }
+        return stays
     }
 
-    /// Delete at the very start. The line's mark goes first, then the line
-    /// itself becomes the end of the one above.
     private func join(_ id: UUID) -> Bool {
-        guard let index = index(id) else { return false }
-        let mark = NoteMark.parse(blocks[index].text)
-        guard case .plain(let words) = mark else {
-            blocks[index].text = mark.words
-            return true
-        }
-        guard append(words, before: index) else { return false }
-        remove(id)
-        return true
+        let (done, landing) = blocks.join(id, shows: shows)
+        if let landing { cursor.go(to: landing) }
+        return done
     }
 
-    /// Puts words at the end of the last line shown before a place, and the
-    /// cursor where they begin.
-    private func append(_ words: String, before place: Int) -> Bool {
-        guard let above = blocks[..<place].lastIndex(where: shows) else { return false }
-        let mark = NoteMark.parse(blocks[above].text)
-        cursor.go(to: blocks[above].id, .at(mark.words.utf16.count))
-        if !words.isEmpty { blocks[above].text = mark.marking(mark.words + words) }
+    /// The draft's words go to the end of the last line.
+    private func append(_ words: String) -> Bool {
+        guard let landing = blocks.append(words, before: blocks.endIndex, shows: shows) else { return false }
+        cursor.go(to: landing)
         return true
     }
 
@@ -188,11 +152,8 @@ struct YourLines: View {
         return true
     }
 
-    /// A star says something without words. An empty line doesn't.
     private func leave(_ id: UUID) {
-        guard !cursor.isIn(id), let index = index(id) else { return }
-        let mark = NoteMark.parse(blocks[index].text)
-        if mark.words.trimmingCharacters(in: .whitespaces).isEmpty, !mark.isStar { remove(id) }
+        if !cursor.isIn(id) { blocks.settle(id) }
     }
 }
 
@@ -245,49 +206,12 @@ private struct DraftLine: View {
     var body: some View {
         MarkedLine(id: YourLines.Draft.id, text: line.text, label: "Your notes", prompt: line.text.isEmpty ? prompt : "",
                    cursor: cursor, change: { line.text = $0 },
-                   keys: LineKeys(typed: type, enter: enter, paste: paste, join: join, move: move))
+                   keys: LineKeys(typed: line.type,
+                                  enter: { line.enter($0, $1, keep: keep) },
+                                  paste: { line.paste($0, $1, $2, keep: keep) },
+                                  join: { line.join(append: append) },
+                                  move: move))
             .onAppear { cursor.go(to: YourLines.Draft.id) }
-    }
-
-    private func type(_ words: String) -> String {
-        let (text, shown) = NoteMark.typed(words, on: line.text)
-        line.text = text
-        return shown
-    }
-
-    /// A list goes on until Return on an empty line.
-    private func enter(_ before: String, _ after: String) -> String? {
-        let mark = NoteMark.parse(line.text)
-        let isEmpty = before.isEmpty && !mark.isStar
-        if isEmpty, !after.isEmpty { return nil }
-        if !isEmpty {
-            line.text = mark.marking(before)
-            keep()
-        }
-        line.text = isEmpty ? "" : mark.next(after)
-        return after
-    }
-
-    private func paste(_ before: String, _ lines: [String], _ after: String) -> String {
-        let mark = NoteMark.parse(line.text)
-        line.text = NoteMark.typed(before + NoteMark.pasted(lines.first ?? ""), on: line.text).text
-        for words in lines.dropFirst() {
-            keep()
-            line.text = mark.following(words)
-        }
-        line.text += after
-        return NoteMark.parse(line.text).words
-    }
-
-    private func join() -> Bool {
-        let mark = NoteMark.parse(line.text)
-        guard case .plain(let words) = mark else {
-            line.text = mark.words
-            return true
-        }
-        guard append(words) else { return false }
-        line.text = ""
-        return true
     }
 }
 
@@ -361,83 +285,5 @@ struct MomentButton: View {
         .frame(width: Self.width, alignment: .trailing)
         .help("Show what was said then")
         .accessibilityLabel("Show what was said at \(HomeList.time(date))")
-    }
-}
-
-extension LiveDraft {
-    /// The line as it is kept, and the draft left empty for the next one. Nil
-    /// when there is nothing in it, or only a mark.
-    func take() -> String? {
-        let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let mark = NoteMark.parse(text)
-        text = ""
-        return line.isEmpty || (mark.words.isEmpty && !mark.isStar) ? nil : NoteMark.normalized(line)
-    }
-}
-
-extension NoteMark {
-    /// The line without its mark.
-    var words: String {
-        switch self {
-        case .plain(let words), .bullet(let words), .highlight(let words), .flagged(let words), .task(_, let words):
-            return words
-        }
-    }
-
-    var isDone: Bool {
-        if case .task(let done, _) = self { return done }
-        return false
-    }
-
-    /// Takes in what was typed on a line that reads `text`: "- " or "[] " in
-    /// front of the words becomes the line's mark, in place of a dot or a
-    /// circle that was there already. Gives back the line as it is kept, and
-    /// the words that are left to show.
-    static func typed(_ words: String, on text: String) -> (text: String, shown: String) {
-        let mark = parse(text), typed = parse(words)
-        if case .plain = typed { return (mark.marking(words), words) }
-        if mark.isStar { return (mark.marking(words), words) }
-        return (typed.marking(typed.words), typed.words)
-    }
-
-    /// Other apps write their dots in other ways.
-    static func pasted(_ line: String) -> String {
-        for dot in ["• ", "* ", "– ", "◦ "] where line.hasPrefix(dot) { return "- " + line.dropFirst(dot.count) }
-        return line
-    }
-
-    /// A pasted line that comes after this one: with its own mark if it has
-    /// one, else with this one's.
-    func following(_ line: String) -> String {
-        let line = Self.pasted(line)
-        if case .plain = Self.parse(line) { return next(line) }
-        return Self.normalized(line)
-    }
-
-    /// The line after this one: a list goes on, a star doesn't.
-    func next(_ words: String) -> String {
-        switch self {
-        case .bullet: return "- " + words
-        case .task: return Self.composeTask(done: false, body: words)
-        case .plain, .highlight, .flagged: return words
-        }
-    }
-
-    /// The same mark on other words, the way it is stored.
-    func marking(_ words: String) -> String {
-        switch self {
-        case .plain: return words
-        case .bullet: return "- " + words
-        case .task(let done, _): return Self.composeTask(done: done, body: words)
-        case .highlight: return words.isEmpty ? "★" : "★ " + words
-        case .flagged: return words.isEmpty ? "☆" : "☆ " + words
-        }
-    }
-
-    var isStar: Bool {
-        switch self {
-        case .highlight, .flagged: return true
-        default: return false
-        }
     }
 }
