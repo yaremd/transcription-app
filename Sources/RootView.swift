@@ -21,6 +21,7 @@ struct RootView: View {
     @EnvironmentObject private var store: MeetingStore
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var entitlements: EntitlementService
+    @Environment(\.openSettings) private var openSettings
     @State private var selection: Panel?
     @State private var searchText = ""
     @State private var showOnboarding = false
@@ -218,6 +219,14 @@ struct RootView: View {
                 } else if env["SEAL_DEMO_OPEN"] == "latest",
                           let newest = store.meetings.max(by: { $0.date < $1.date }) {
                     selection = .meeting(newest.id)
+                }
+                // "notes": open Settings on that pane (SettingsView reads the
+                // same variable for which one).
+                if env["SEAL_DEMO_SETTINGS"]?.isEmpty == false {
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 600_000_000)
+                        openSettings()
+                    }
                 }
             }
             #endif
@@ -545,7 +554,15 @@ struct RootView: View {
 /// and the only screen in the app with room for the mascot to be itself.
 private struct WelcomeView: View {
     @ObservedObject var monitor: AudioMonitor
+    @EnvironmentObject private var settings: AppSettings
     let newMeeting: () -> Void
+
+    /// The external AI in use, when its text really leaves the Mac — the two
+    /// lines below promise otherwise, so they change with it.
+    private var sendsTo: String? {
+        guard let external = settings.externalAI, !external.isOnThisMac else { return nil }
+        return external.displayName
+    }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -554,14 +571,15 @@ private struct WelcomeView: View {
             VStack(spacing: 4) {
                 Text("Seal")
                     .font(Theme.pageTitle)
-                Text("Private, on-device meeting notes")
+                Text(sendsTo == nil ? "Private, on-device meeting notes" : "Meeting notes, transcribed on your Mac")
                     .font(Theme.sub)
                     .foregroundStyle(.secondary)
             }
             Button("New Meeting") { newMeeting() }
                 .buttonStyle(.linearPrimary)
                 .padding(.top, 6)
-            Text("⌘N · listening starts right away · nothing leaves your Mac")
+            Text(sendsTo.map { "⌘N · listening starts right away · notes and Ask go to \($0)" }
+                 ?? "⌘N · listening starts right away · nothing leaves your Mac")
                 .font(Theme.meta)
                 .foregroundStyle(.tertiary)
             if let error = monitor.errorMessage {

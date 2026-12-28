@@ -260,14 +260,12 @@ struct RecordingView: View {
     private var askContext: AskContext {
         let monitor = monitor
         let userName = settings.userName
-        let backend: NotesBackend = settings.usingCloudNotes
-            ? .cloudOpenAICompatible(baseURL: settings.cloudBaseURL, apiKey: settings.cloudAPIKey, model: settings.cloudModel)
-            : .localEmbedded(model: settings.embeddedModelID)
         return AskContext(
             meetingID: monitor.currentMeetingID,
             live: true,
             languageHint: monitor.language.notesHint,
-            backend: backend,
+            backend: settings.notesBackend,
+            onDeviceBackend: settings.onDeviceBackend,
             lines: {
                 let start = monitor.recordingStart ?? monitor.transcript.first?.at ?? Date()
                 var lines = monitor.transcript.map {

@@ -44,6 +44,12 @@ struct MeetingDetailView: View {
     @State private var streamingNotes = ""
     @State private var reshapingID: UUID?
     @State private var generateError: String?
+    /// The notes job the external AI just failed at, which the Mac's own
+    /// model can run instead. nil when nothing failed, or it failed on device.
+    @State private var generateRetry: OnDeviceRetry?
+    /// The notes job on screen was sent to the on-device model on purpose,
+    /// external AI or not — so its label says so.
+    @State private var notesOnDevice = false
 
     // The user's own notes, jotted during the call or added here. A local
     // editable copy, written back debounced so typing doesn't hit disk per key.
@@ -56,6 +62,8 @@ struct MeetingDetailView: View {
     // Action items.
     @State private var extractingActionsID: UUID?
     @State private var actionsError: String?
+    @State private var actionsRetry = false
+    @State private var actionsOnDevice = false
     @State private var newAction = ""
     /// Action items already checked when this meeting was opened — hidden by
     /// default so the list shows what's left, while an item checked right now
@@ -67,6 +75,8 @@ struct MeetingDetailView: View {
     @State private var draftingFollowUpID: UUID?
     @State private var followUp = ""
     @State private var followUpError: String?
+    @State private var followUpRetry = false
+    @State private var followUpOnDevice = false
 
     // Transcript jobs.
     @State private var polishingID: UUID?
@@ -162,15 +172,18 @@ struct MeetingDetailView: View {
         newTag = ""
         templateID = meeting.templateID ?? NotesTemplate.general.id
         generateError = nil
+        generateRetry = nil
         jots = meeting.noteBlocks ?? []
         jotsFor = meeting.id
         anchor = nil
         newAction = ""
         actionsError = nil
+        actionsRetry = false
         completedAtOpen = Set((meeting.actionItems ?? []).filter(\.done).map(\.id))
         showCompletedActions = false
         followUp = ""
         followUpError = nil
+        followUpRetry = false
         polishError = nil
         identifyError = nil
         suggestedNames = nil
@@ -262,16 +275,16 @@ struct MeetingDetailView: View {
         if generating {
             if !streamingNotes.isEmpty {
                 NotesDocument(notes: streamingNotes, generated: streamingNotes)
-                ProgressLabel(text: "Writing… (\(engineLabel))")
+                ProgressLabel(text: "Writing… (\(engineLabel(onDevice: notesOnDevice)))")
                     .padding(.top, 10)
-            } else if case .downloading(let p) = embeddedStatus.phase {
+            } else if notesOnDevice || !backend.isCloud, case .downloading(let p) = embeddedStatus.phase {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Downloading the on-device notes model… \(Int(p * 100))%")
                         .font(Theme.sub).foregroundStyle(.secondary)
                     ProgressView(value: p).frame(maxWidth: 320)
                 }
             } else {
-                ProgressLabel(text: "Writing the notes… (\(engineLabel))")
+                ProgressLabel(text: "Writing the notes… (\(engineLabel(onDevice: notesOnDevice)))")
             }
         } else if editingNotes {
             VStack(alignment: .trailing, spacing: 6) {
@@ -296,10 +309,12 @@ struct MeetingDetailView: View {
                 .onTapGesture { beginEditingNotes() }
                 .help("Click to edit")
             if reshaping {
-                ProgressLabel(text: "Reshaping… (\(engineLabel))").padding(.top, 10)
+                ProgressLabel(text: "Reshaping… (\(engineLabel(onDevice: notesOnDevice)))").padding(.top, 10)
             }
             if let generateError {
-                Text(generateError).font(Theme.sub).foregroundStyle(Theme.red).padding(.top, 8)
+                JobFailureNote(message: generateError,
+                               runOnDevice: generateRetry.map { job in { runOnDevice(job) } })
+                    .padding(.top, 8)
             }
         } else if !meeting.lines.isEmpty {
             // A transcript but no write-up: usually a failed first attempt —
@@ -307,13 +322,20 @@ struct MeetingDetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let generateError {
                     Text(generateError).font(Theme.sub).foregroundStyle(Theme.red)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("No notes yet.")
                         .font(Theme.docBody)
                         .foregroundStyle(.tertiary)
                 }
-                Button("Write the notes", action: generateNotes)
-                    .buttonStyle(.linearPrimaryCompact)
+                HStack(spacing: 8) {
+                    Button("Write the notes") { generateNotes() }
+                        .buttonStyle(.linearPrimaryCompact)
+                    // The external AI failed: the notes need not wait on it.
+                    if let job = generateRetry {
+                        OnDeviceFallbackButton { runOnDevice(job) }
+                    }
+                }
             }
         }
     }
@@ -364,14 +386,16 @@ struct MeetingDetailView: View {
     /// Builds (or rebuilds) the meeting's notes from its stored transcript and
     /// the notes the user jotted during it — streamed onto the page as they
     /// are written.
-    private func generateNotes() {
+    private func generateNotes(onDevice: Bool = false) {
         guard !meeting.lines.isEmpty, generatingID == nil else { return }
         let id = meeting.id
         generatingID = id
         streamingNotes = ""
         generateError = nil
+        generateRetry = nil
+        notesOnDevice = onDevice
         editingNotes = false
-        let b = backend
+        let b = onDevice ? settings.onDeviceBackend : backend
         let hint = languageHint
         let transcript = meeting.aiTranscript(userName: settings.userName)
         let jotted = meeting.notesForAI
@@ -405,9 +429,20 @@ struct MeetingDetailView: View {
                 await MainActor.run {
                     generatingID = nil
                     streamingNotes = ""
-                    if meeting.id == id { generateError = error.localizedDescription }
+                    if meeting.id == id {
+                        generateError = error.localizedDescription
+                        generateRetry = b.isCloud ? .notes : nil
+                    }
                 }
             }
+        }
+    }
+
+    /// Runs on the Mac's own model the job an external AI just failed at.
+    private func runOnDevice(_ job: OnDeviceRetry) {
+        switch job {
+        case .notes: generateNotes(onDevice: true)
+        case .reshape(let instruction): reshape(instruction, onDevice: true)
         }
     }
 
@@ -418,12 +453,15 @@ struct MeetingDetailView: View {
         reshape(instruction)
     }
 
-    private func reshape(_ instruction: String) {
+    private func reshape(_ instruction: String, onDevice: Bool = false) {
         guard meeting.hasNotes, reshapingID == nil, generatingID == nil else { return }
         let id = meeting.id
         reshapingID = id
+        generateError = nil
+        generateRetry = nil
+        notesOnDevice = onDevice
         editingNotes = false
-        let b = backend
+        let b = onDevice ? settings.onDeviceBackend : backend
         let hint = languageHint
         let transcript = meeting.aiTranscript(userName: settings.userName)
         let current = meeting.notes
@@ -443,7 +481,10 @@ struct MeetingDetailView: View {
             } catch {
                 await MainActor.run {
                     reshapingID = nil
-                    if meeting.id == id { generateError = error.localizedDescription }
+                    if meeting.id == id {
+                        generateError = error.localizedDescription
+                        generateRetry = b.isCloud ? .reshape(instruction) : nil
+                    }
                 }
             }
         }
@@ -502,7 +543,7 @@ struct MeetingDetailView: View {
             actions.append(AskBarAction(
                 id: "rewrite", title: meeting.hasNotes ? "Rewrite the notes" : "Write the notes",
                 symbol: "arrow.triangle.2.circlepath", group: .notes, enabled: !notesBusy,
-                perform: generateNotes))
+                perform: { generateNotes() }))
             actions.append(AskBarAction(
                 id: "as", title: meeting.hasNotes ? "Rewrite as a 1-on-1, a sales call…" : "Write as a 1-on-1, a sales call…",
                 symbol: "doc.text", group: .notes, enabled: !notesBusy, featured: true, refine: "/as "))
@@ -803,9 +844,10 @@ struct MeetingDetailView: View {
                 }
             }
             if extractingActions {
-                ProgressLabel(text: "Finding action items… (\(engineLabel))")
+                ProgressLabel(text: "Finding action items… (\(engineLabel(onDevice: actionsOnDevice)))")
             } else if let actionsError {
-                Text(actionsError).font(Theme.sub).foregroundStyle(Theme.red)
+                JobFailureNote(message: actionsError,
+                               runOnDevice: actionsRetry ? { extractActions(onDevice: true) } : nil)
             }
 
             let items = meeting.actionItems ?? []
@@ -882,12 +924,14 @@ struct MeetingDetailView: View {
         extractActions()
     }
 
-    private func extractActions() {
+    private func extractActions(onDevice: Bool = false) {
         guard extractingActionsID == nil else { return }
         let id = meeting.id
         extractingActionsID = id
         actionsError = nil
-        let b = backend
+        actionsRetry = false
+        actionsOnDevice = onDevice
+        let b = onDevice ? settings.onDeviceBackend : backend
         let hint = languageHint
         let transcript = meeting.aiTranscript(userName: settings.userName)
         let notes = meeting.notes
@@ -909,7 +953,10 @@ struct MeetingDetailView: View {
             } catch {
                 await MainActor.run {
                     extractingActionsID = nil
-                    if meeting.id == id { actionsError = error.localizedDescription }
+                    if meeting.id == id {
+                        actionsError = error.localizedDescription
+                        actionsRetry = b.isCloud
+                    }
                 }
             }
         }
@@ -930,9 +977,10 @@ struct MeetingDetailView: View {
                 }
             }
             if draftingFollowUp {
-                ProgressLabel(text: "Drafting… (\(engineLabel))")
+                ProgressLabel(text: "Drafting… (\(engineLabel(onDevice: followUpOnDevice)))")
             } else if let followUpError {
-                Text(followUpError).font(Theme.sub).foregroundStyle(Theme.red)
+                JobFailureNote(message: followUpError,
+                               runOnDevice: followUpRetry ? { draftFollowUp(onDevice: true) } : nil)
             }
             if !followUp.isEmpty {
                 Text(followUp)
@@ -955,12 +1003,14 @@ struct MeetingDetailView: View {
         draftFollowUp()
     }
 
-    private func draftFollowUp() {
+    private func draftFollowUp(onDevice: Bool = false) {
         guard draftingFollowUpID == nil, !meeting.lines.isEmpty else { return }
         let id = meeting.id
         draftingFollowUpID = id
         followUpError = nil
-        let b = backend
+        followUpRetry = false
+        followUpOnDevice = onDevice
+        let b = onDevice ? settings.onDeviceBackend : backend
         let hint = languageHint
         let transcript = meeting.aiTranscript(userName: settings.userName)
         let notes = meeting.notes
@@ -975,7 +1025,10 @@ struct MeetingDetailView: View {
             } catch {
                 await MainActor.run {
                     draftingFollowUpID = nil
-                    if meeting.id == id { followUpError = error.localizedDescription }
+                    if meeting.id == id {
+                        followUpError = error.localizedDescription
+                        followUpRetry = b.isCloud
+                    }
                 }
             }
         }
@@ -1159,7 +1212,7 @@ struct MeetingDetailView: View {
         let transcript = meeting.transcriptText
         guard transcript.count >= 80 else { return }
         let id = meeting.id
-        let b = titleBackend
+        let b = backend
         Task {
             guard let names = try? await generator.suggestSpeakerNames(transcript: transcript, backend: b),
                   !names.isEmpty else { return }
@@ -1203,7 +1256,7 @@ struct MeetingDetailView: View {
         guard transcript.count >= 80 else { return }   // too little to name well
         let id = meeting.id
         let hint = languageHint
-        let b = titleBackend
+        let b = backend
         Task {
             guard let suggested = try? await generator.suggestTitle(
                 transcript: transcript, languageHint: hint, backend: b) else { return }
@@ -1228,6 +1281,7 @@ struct MeetingDetailView: View {
             live: false,
             languageHint: languageHint,
             backend: backend,
+            onDeviceBackend: settings.onDeviceBackend,
             lines: { meeting.askLines },
             transcriptText: { meeting.aiTranscript(userName: userName) },
             participants: { meeting.aiParticipants(userName: userName) })
@@ -1235,27 +1289,26 @@ struct MeetingDetailView: View {
 
     // MARK: - Shared helpers
 
-    /// Heavy jobs: notes, reshape, follow-up, Ask.
-    private var backend: NotesBackend {
-        settings.usingCloudNotes
-            ? .cloudOpenAICompatible(baseURL: settings.cloudBaseURL, apiKey: settings.cloudAPIKey, model: settings.cloudModel)
-            : .localEmbedded(model: settings.embeddedModelID)
-    }
-
-    /// Quick jobs: title + speaker-name suggestions. On device these share the
-    /// one local model; with cloud they use the same cloud backend.
-    private var titleBackend: NotesBackend {
-        settings.usingCloudNotes
-            ? backend
-            : .localEmbedded(model: settings.embeddedModelID)
-    }
+    /// Where every model job on this page runs: notes, reshape, follow-up,
+    /// action items, titles, speaker names, Ask. Chosen in one place.
+    private var backend: NotesBackend { settings.notesBackend }
 
     private var languageHint: String {
         TranscriptLanguage(rawValue: meeting.language)?.notesHint ?? "the same language as the transcript"
     }
 
-    private var engineLabel: String {
-        settings.usingCloudNotes ? "your cloud model" : "on-device AI"
+    /// Who is writing, beside a spinner: the external AI by name, or the
+    /// on-device model — also when a job was sent there after the external
+    /// AI failed at it.
+    private func engineLabel(onDevice: Bool) -> String {
+        (onDevice ? settings.onDeviceBackend : backend).label
+    }
+
+    /// A notes job the external AI failed at, as the Mac's own model would
+    /// rerun it.
+    private enum OnDeviceRetry: Equatable {
+        case notes
+        case reshape(String)
     }
 
     private var durationText: String {
@@ -1266,7 +1319,44 @@ struct MeetingDetailView: View {
     }
 }
 
-/// Small spinner + caption shown while an on-device model works.
+/// Why a job failed, and — when it was an external AI that failed — the way
+/// on: the same job on the Mac's own model, so nobody is left stuck.
+struct JobFailureNote: View {
+    let message: String
+    var runOnDevice: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(message)
+                .font(Theme.sub)
+                .foregroundStyle(Theme.red)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            if let runOnDevice {
+                OnDeviceFallbackButton(action: runOnDevice)
+            }
+        }
+    }
+}
+
+/// "Run on this Mac instead": offered wherever an external AI failed at a
+/// job. Absent on a Mac that cannot run the on-device model.
+struct OnDeviceFallbackButton: View {
+    var title = "Run on this Mac instead"
+    let action: () -> Void
+
+    var body: some View {
+        if MLXEngine.isSupported {
+            Button(title, action: action)
+                .buttonStyle(.linearQuietCompact)
+                .help(OnDeviceModelStorage.isOnDisk
+                      ? "Runs on the on-device model. Nothing leaves your Mac."
+                      : "Downloads the on-device model first (a few gigabytes), then runs there. Nothing leaves your Mac.")
+        }
+    }
+}
+
+/// Small spinner + caption shown while a model works.
 struct ProgressLabel: View {
     let text: String
 

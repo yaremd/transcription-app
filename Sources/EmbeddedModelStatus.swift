@@ -36,7 +36,20 @@ final class EmbeddedModelStatus: ObservableObject {
                 Task { @MainActor in EmbeddedModelStatus.shared.apply(fraction: fraction) }
             }
         }
+        // Loaded, or simply on disk: either way there is nothing left to
+        // download, which is all "ready" has ever meant to the UI. (The model
+        // is unloaded after a few idle minutes and at every launch, and used
+        // to read as "not downloaded yet" from then on.)
         if await MLXEngine.shared.isReady { phase = .ready }
+        else if phase == .idle, OnDeviceModelStorage.isOnDisk { phase = .ready }
+    }
+
+    /// The model's weights were removed from disk (Settings → Notes): it is
+    /// back to "not downloaded", and the next on-device job fetches it again.
+    func modelRemoved() async {
+        guard MLXEngine.isSupported else { return }
+        await MLXEngine.shared.forgetDownload()
+        phase = .idle
     }
 
     /// Download / prepare the model now (the Settings "Download" button). Safe to

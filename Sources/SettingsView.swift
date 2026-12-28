@@ -7,19 +7,38 @@ struct SettingsView: View {
     @ObservedObject var entitlements: EntitlementService
     @ObservedObject var monitor: AudioMonitor
 
+    @State private var tab = SettingsView.openingTab
+
+    /// The pane the window opens on: General, or in a demo run the one named
+    /// in `SEAL_DEMO_SETTINGS` (see `RootView`), since nothing can click a
+    /// tab from a session.
+    private static var openingTab: String {
+        #if DEBUG
+        if DemoMode.isActive, let name = ProcessInfo.processInfo.environment["SEAL_DEMO_SETTINGS"], !name.isEmpty {
+            return name
+        }
+        #endif
+        return "general"
+    }
+
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             GeneralSettings(settings: settings)
                 .tabItem { Label("General", systemImage: "gearshape") }
+                .tag("general")
             NotesSettings(settings: settings)
                 .tabItem { Label("Notes", systemImage: "brain") }
+                .tag("notes")
             VocabularySettings(vocabulary: vocabulary)
                 .tabItem { Label("Vocabulary", systemImage: "text.book.closed") }
+                .tag("vocabulary")
             RecordingSettings(settings: settings, monitor: monitor)
                 .tabItem { Label("Recording", systemImage: "waveform") }
+                .tag("recording")
             if entitlements.isMonetized {
                 LicenseSettings(entitlements: entitlements)
                     .tabItem { Label("License", systemImage: "checkmark.seal") }
+                    .tag("license")
             }
         }
         .frame(width: 540, height: 460)
@@ -223,7 +242,9 @@ private struct GeneralSettings: View {
         Form {
             Section("You") {
                 TextField("Your name", text: $settings.userName, prompt: Text("Optional"))
-                Text("How the notes and Ask refer to you — \"Dmytro will send the deck\" instead of \"the user will\". Stays on your Mac.")
+                Text("How the notes and Ask refer to you — \"Dmytro will send the deck\" instead of \"the user will\". "
+                     + (settings.externalAI.map { "Sent to \($0.displayName) with the transcript while your external AI is on." }
+                        ?? "Stays on your Mac."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -273,7 +294,9 @@ private struct GeneralSettings: View {
                             .foregroundStyle(Theme.amber)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("When a recording starts during a calendar event, Seal names the meeting after it and notes who was invited — context the notes and speaker suggestions can use. Read-only, on your Mac; nothing leaves it.")
+                    Text("When a recording starts during a calendar event, Seal names the meeting after it and notes who was invited — context the notes and speaker suggestions can use. "
+                         + (settings.externalAI.map { "Read-only, on your Mac; the invitees' names go to \($0.displayName) with the transcript while your external AI is on." }
+                            ?? "Read-only, on your Mac; nothing leaves it."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -371,47 +394,40 @@ private struct NotesSettings: View {
     @EnvironmentObject private var entitlements: EntitlementService
     @ObservedObject private var modelStatus = EmbeddedModelStatus.shared
     @State private var showUpgrade = false
+    /// How much disk the on-device notes model takes; 0 when it isn't there.
+    @State private var modelBytes: Int64 = 0
+    @State private var confirmingRemoval = false
+    @State private var removalError: String?
+
+    /// The external AI doing the writing right now, if one is.
+    private var external: CloudConnection? { settings.externalAI }
 
     var body: some View {
         Form {
             Section("Notes model (on your Mac)") {
                 modelStatusView
+                    .disabled(external != nil)
+                if let external, modelBytes > 0 {
+                    removalRow(external)
+                }
             }
-            .disabled(settings.usingCloudNotes)
 
-            Section {
-                if entitlements.allows(.byoCloudKey) {
-                    Toggle("Use a cloud model for notes", isOn: $settings.cloudNotesEnabled)
-                    Text("Off by default. When on, only the transcript text (never your audio) is sent to the model you configure, using your own API key. Transcription always stays on your Mac.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
+            if entitlements.allows(.byoCloudKey) {
+                ExternalAISettings(settings: settings)
+            } else {
+                Section {
                     // The Settings window can't reach the main window's sheet,
                     // so the locked row presents its own.
                     HStack {
-                        Text("Use a cloud model for notes")
+                        Text("Use an external AI for notes and Ask")
                         ProBadge()
                         Spacer()
                         Button("See Seal Pro…") { showUpgrade = true }
                     }
-                    Text("Optional frontier-model notes with your own API key are part of Seal Pro. On-device notes stay free, and transcription always stays on your Mac.")
+                    Text("Notes from Claude, OpenAI, Gemini or your own server, with your own API key, are part of Seal Pro. On-device notes stay free, and transcription always stays on your Mac.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            if settings.cloudNotesEnabled && entitlements.allows(.byoCloudKey) {
-                Section("OpenAI-compatible endpoint") {
-                    TextField("Base URL", text: $settings.cloudBaseURL)
-                    SecureField("API key", text: $settings.cloudAPIKey)
-                    TextField("Model", text: $settings.cloudModel)
-                }
-                Section {
-                    Text("Works with OpenAI, OpenRouter, Groq, LM Studio, and similar. Your key is stored on this Mac.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -421,9 +437,56 @@ private struct NotesSettings: View {
         // this on the enclosing TabView does not reach it — measured, the
         // panes stayed #1F222F until every Form was told individually.
         .scrollContentBackground(.hidden)
-        .task { await modelStatus.attach() }
+        .task {
+            await modelStatus.attach()
+            modelBytes = OnDeviceModelStorage.bytesOnDisk()
+        }
+        .onChange(of: modelStatus.phase) { _, _ in modelBytes = OnDeviceModelStorage.bytesOnDisk() }
         .sheet(isPresented: $showUpgrade) {
             UpgradeSheet(highlighted: .byoCloudKey).environmentObject(entitlements)
+        }
+        .confirmationDialog("Remove the on-device notes model?",
+                            isPresented: $confirmingRemoval, titleVisibility: .visible) {
+            Button("Remove (\(OnDeviceModelStorage.formatted(modelBytes)))", role: .destructive, action: removeModel)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This frees \(OnDeviceModelStorage.formatted(modelBytes)) on this Mac. Notes, titles and Ask keep going to \(external?.displayName ?? "your external AI"). If you switch back to on-device — or run a job on this Mac after the external AI fails — Seal downloads the model again first.")
+        }
+    }
+
+    /// The offer to take back the room the on-device model occupies, made
+    /// only while an external AI is doing its job. The speech models are not
+    /// part of it: transcription always runs here.
+    private func removalRow(_ external: CloudConnection) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Using \(OnDeviceModelStorage.formatted(modelBytes)) on this Mac")
+                Spacer()
+                Button("Remove…") { confirmingRemoval = true }
+            }
+            Text("Not needed while \(external.displayName) writes your notes. Removing it frees \(OnDeviceModelStorage.formatted(modelBytes)); Seal downloads it again if you switch back.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let removalError {
+                Text(removalError)
+                    .font(.caption)
+                    .foregroundStyle(Theme.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func removeModel() {
+        removalError = nil
+        do {
+            try OnDeviceModelStorage.remove()
+        } catch {
+            removalError = "Couldn't remove it: \(error.localizedDescription)"
+        }
+        modelBytes = OnDeviceModelStorage.bytesOnDisk()
+        if modelBytes == 0 {
+            Task { await modelStatus.modelRemoved() }
         }
     }
 
@@ -431,13 +494,20 @@ private struct NotesSettings: View {
     private var modelStatusView: some View {
         switch modelStatus.phase {
         case .unsupported:
-            Label("On-device notes need an Apple-silicon Mac. Turn on a cloud model below to use notes here.", systemImage: "exclamationmark.triangle")
+            Label("On-device notes need an Apple-silicon Mac. Connect an external AI below to use notes here.", systemImage: "exclamationmark.triangle")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         case .ready:
-            Label("On-device model ready — notes, titles, and chat run privately on your Mac.", systemImage: "checkmark.seal.fill")
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if let external {
+                // "Runs privately on your Mac" would be false right now.
+                Label("The on-device model is here but resting: notes, titles and Ask go to \(external.displayName). A job that fails there can still run on your Mac.", systemImage: "checkmark.seal")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Label("On-device model ready — notes, titles, and chat run privately on your Mac.", systemImage: "checkmark.seal.fill")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         case .downloading(let progress):
             VStack(alignment: .leading, spacing: 6) {
                 Text("Downloading the on-device model… \(Int(progress * 100))%")
@@ -452,11 +522,17 @@ private struct NotesSettings: View {
                 Button("Try again") { modelStatus.downloadNow() }
             }
         case .idle:
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Notes, titles, and chat run on a private AI model on your Mac — about 2–4 GB depending on your Mac's memory, downloaded once. It downloads automatically the first time you need notes, or get it now.")
+            if let external {
+                Text("The on-device model isn't on this Mac, and isn't needed while \(external.displayName) writes your notes. Seal downloads it (2–4 GB) only if you switch back, or run a job on your Mac.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Download now") { modelStatus.downloadNow() }
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Notes, titles, and chat run on a private AI model on your Mac — about 2–4 GB depending on your Mac's memory, downloaded once. It downloads automatically the first time you need notes, or get it now.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Download now") { modelStatus.downloadNow() }
+                }
             }
         }
     }

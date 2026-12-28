@@ -105,7 +105,7 @@ actor MLXEngine {
                   modelID: String = MLXEngine.defaultModelID,
                   onPartial: (@Sendable (String) -> Void)? = nil) async throws -> String {
         guard Self.isSupported else {
-            throw EngineError(message: "On-device notes need an Apple-silicon Mac. Turn on a cloud model in Settings to use notes here.")
+            throw EngineError(message: "On-device notes need an Apple-silicon Mac. Connect an external AI in Settings → Notes to use notes here.")
         }
         lastUsedAt = Date()   // keeps the model from being released mid-session
         let container = try await ensureLoaded(modelID: modelID)
@@ -183,7 +183,7 @@ actor MLXEngine {
              attachments: String? = nil,
              modelID: String = MLXEngine.defaultModelID) async throws -> AsyncThrowingStream<String, Error> {
         guard Self.isSupported else {
-            throw EngineError(message: "Ask needs an Apple-silicon Mac. Turn on a cloud model in Settings to use it here.")
+            throw EngineError(message: "Ask needs an Apple-silicon Mac. Connect an external AI in Settings → Notes to use it here.")
         }
         lastUsedAt = Date()
         let container = try await ensureLoaded(modelID: modelID)
@@ -363,18 +363,36 @@ actor MLXEngine {
 
     /// Whether a model's weights are already in the local download folder.
     private static func isDownloaded(_ modelID: String, hubApi: HubApi) -> Bool {
-        let folder = hubApi.localRepoLocation(HubApi.Repo(id: modelID))
+        hasWeights(at: hubApi.localRepoLocation(HubApi.Repo(id: modelID)))
+    }
+
+    /// Whether a folder holds a model's weights.
+    static func hasWeights(at folder: URL) -> Bool {
         guard let files = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return false }
         return files.contains { $0.hasSuffix(".safetensors") }
     }
 
     /// Models live under Application Support so they persist and stay out of the
     /// user's visible Documents folder.
+    static let downloadBase: URL = FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        .appendingPathComponent("Seal/models", isDirectory: true)
+
+    /// The folder one model's weights download into.
+    static func localFolder(for modelID: String, in base: URL = downloadBase) -> URL {
+        HubApi(downloadBase: base).localRepoLocation(HubApi.Repo(id: modelID))
+    }
+
     private static func makeHubApi() -> HubApi {
-        let base = FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("Seal/models", isDirectory: true)
-        return HubApi(downloadBase: base)
+        HubApi(downloadBase: downloadBase)
+    }
+
+    /// Lets go of the model because its weights are being removed from disk
+    /// (`OnDeviceModelStorage`): nothing is loaded, and nothing is remembered
+    /// as downloaded, so the next job on the Mac fetches the weights again.
+    func forgetDownload() {
+        release()
+        downloadProgress = 0
     }
 }
 

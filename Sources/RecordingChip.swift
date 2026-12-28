@@ -7,8 +7,8 @@ import AppKit
 /// language, discard) is one click further, in the panel the dot and time
 /// open, so the bar under the notes stays one bar. Stop also lives on File →
 /// Stop Recording (⇧⌘R) and in the bar's "/". Fully local is the default and
-/// needs no announcing; the privacy badge appears only as a caution when the
-/// opt-in cloud notes model is on.
+/// needs no announcing; the privacy badge appears only when the opt-in
+/// external AI is in use, and names it.
 struct RecordingChip: View {
     @ObservedObject var monitor: AudioMonitor
     @EnvironmentObject private var settings: AppSettings
@@ -41,8 +41,8 @@ struct RecordingChip: View {
                 .buttonStyle(.plain)
                 .help("Start listening")
             }
-            if settings.usingCloudNotes {
-                PrivacyBadge(usingCloud: true, compact: true)
+            if let external = settings.externalAI {
+                PrivacyBadge(external: external, compact: true)
             }
         }
         .onAppear {

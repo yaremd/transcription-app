@@ -44,6 +44,18 @@ enum DemoMode {
 
     static var isActive: Bool { container != nil }
 
+    /// The API keys a demo run pretends to hold, so the external AI settings
+    /// can be shown set up without a real key anywhere near them:
+    /// `SEAL_DEMO_AI_KEY=anything` gives every provider that made-up key. A
+    /// demo run never opens the Keychain (see `AppSettings.init`).
+    static var secrets: [String: String] {
+        #if DEBUG
+        guard isActive, let key = ProcessInfo.processInfo.environment["SEAL_DEMO_AI_KEY"], !key.isEmpty else { return [:] }
+        return Dictionary(uniqueKeysWithValues: AIProvider.allCases.map { ($0.keychainAccount, key) })
+        #else
+        return [:]
+        #endif
+    }
 
     /// A child of the container, created on demand.
     static func directory(_ name: String) -> URL? {

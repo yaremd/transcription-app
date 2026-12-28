@@ -2,25 +2,47 @@ import Foundation
 import NaturalLanguage
 
 /// Where notes are generated. On-device by default (a local MLX model, fully
-/// offline); cloud only when the user opts in with their own key.
+/// offline); an external AI only when the user opts in with their own key.
+/// `AppSettings.notesBackend` is the one place that chooses.
 enum NotesBackend {
     /// On-device MLX model (the shipping default). `model` is a Hugging Face repo id.
     case localEmbedded(model: String)
-    case cloudOpenAICompatible(baseURL: String, apiKey: String, model: String)
+    /// An external AI service: Claude, OpenAI, Gemini, or a custom endpoint.
+    case cloud(CloudConnection)
+
+    /// The text leaves this process for a service.
+    var isCloud: Bool {
+        if case .cloud = self { return true }
+        return false
+    }
+
+    /// Who is doing the writing, for the labels beside a spinner.
+    var label: String {
+        switch self {
+        case .localEmbedded: return "on-device AI"
+        case .cloud(let connection): return connection.displayName
+        }
+    }
 }
 
 /// Turns a transcript (and the user's rough notes) into structured meeting
 /// notes. Builds one prompt and sends it to whichever backend is selected —
-/// the on-device MLX model by default, or a cloud model if the user opts in.
+/// the on-device MLX model by default, or an external AI if the user opts in.
 final class NotesGenerator {
     struct GenerationError: LocalizedError {
         let message: String
         var errorDescription: String? { message }
     }
 
-    /// With `onPartial`, the notes stream in as they are written (on device;
-    /// the cloud backend answers in one piece) — the callback gets the whole
-    /// text so far each time it grows.
+    private let cloud: CloudLLMClient
+
+    init(cloud: CloudLLMClient = CloudLLMClient()) {
+        self.cloud = cloud
+    }
+
+    /// With `onPartial`, the notes stream in as they are written, on device
+    /// and from an external AI alike — the callback gets the whole text so
+    /// far each time it grows.
     func generate(transcript: String,
                   userNotes: String,
                   template: NotesTemplate,
@@ -30,11 +52,15 @@ final class NotesGenerator {
         let language = Self.writeLanguage(hint: languageHint, transcript: transcript)
         let prompt = buildPrompt(transcript: transcript, userNotes: userNotes,
                                  template: template, language: language)
-        let result = try await dispatch(system: prompt.system, user: prompt.user, backend: backend, onPartial: onPartial)
+        let result = try await dispatch(system: prompt.system, user: prompt.user, backend: backend,
+                                        job: .document, onPartial: onPartial)
         // The small on-device model can occasionally leak a run of another
         // language's script into long notes; if that happens, regenerate once.
-        if hasForeignScriptLeak(result, language: language) {
-            return try await dispatch(system: prompt.system, user: prompt.user, backend: backend, onPartial: onPartial)
+        // That is its quirk alone, and a second request to an external AI
+        // would be paid for, so the retry stays on device.
+        if !backend.isCloud, hasForeignScriptLeak(result, language: language) {
+            return try await dispatch(system: prompt.system, user: prompt.user, backend: backend,
+                                      job: .document, onPartial: onPartial)
         }
         return result
     }
@@ -48,7 +74,7 @@ final class NotesGenerator {
         Never generic ("Meeting", "Discussion", "Conversation"), no quotes, no trailing period, \
         no explanation — just the title. Write the title in \(language) — use \(language) only.
         """
-        let raw = try await dispatch(system: system, user: clippedForTitle(transcript), backend: backend)
+        let raw = try await dispatch(system: system, user: clippedForTitle(transcript), backend: backend, job: .quick)
         let title = Self.cleanedTitle(raw)
         guard !title.isEmpty else {
             throw GenerationError(message: "The model returned no usable title.")
@@ -125,7 +151,7 @@ final class NotesGenerator {
         Others: <name(s), comma-separated, or UNKNOWN>
         Keep names spelled exactly as in the transcript.
         """
-        let raw = try await dispatch(system: system, user: clippedForTitle(transcript), backend: backend)
+        let raw = try await dispatch(system: system, user: clippedForTitle(transcript), backend: backend, job: .quick)
         var result: [String: String] = [:]
         for line in raw.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -142,10 +168,9 @@ final class NotesGenerator {
     /// Answers a question about the meeting, streaming the reply as it is
     /// written. On device the conversation remembers the transcript it has
     /// already read (see `MLXEngine.ask`), so asking during a meeting only
-    /// pays for what was said since the last question; the cloud backend is
-    /// sent the whole transcript each time and answers in one piece. Files
-    /// put beside the question (`documents`) go in front of it, under their
-    /// names, in both cases.
+    /// pays for what was said since the last question; an external AI is
+    /// sent the whole transcript each time. Files put beside the question
+    /// (`documents`) go in front of it, under their names, in both cases.
     func ask(question: String,
              meetingID: UUID,
              lines: [AskTranscriptFeed.Line],
@@ -177,16 +202,11 @@ final class NotesGenerator {
             } catch let error as MLXEngine.EngineError {
                 throw GenerationError(message: error.message)
             }
-        case let .cloudOpenAICompatible(baseURL, apiKey, model):
+        case let .cloud(connection):
             var user = "TRANSCRIPT:\n\(transcriptText)\n\n"
             if !attached.isEmpty { user += attached + "\n\n" }
             user += "QUESTION: \(question)"
-            let reply = try await sendOpenAICompatible(baseURL: baseURL, apiKey: apiKey, model: model,
-                                                       system: system, user: user)
-            return AsyncThrowingStream { continuation in
-                continuation.yield(reply)
-                continuation.finish()
-            }
+            return cloud.stream(LLMPrompt(system: system, user: user), job: .interactive, over: connection)
         }
     }
 
@@ -199,7 +219,7 @@ final class NotesGenerator {
         and inventing nothing. Keep clear Markdown formatting. \(languageRule(language))
         """
         let user = "TRANSCRIPT:\n\(transcript)\n\nCURRENT NOTES:\n\(currentNotes)\n\nINSTRUCTION: \(instruction)"
-        return try await dispatch(system: system, user: user, backend: backend)
+        return try await dispatch(system: system, user: user, backend: backend, job: .document)
     }
 
     /// Drafts a ready-to-send follow-up message from the meeting.
@@ -216,7 +236,7 @@ final class NotesGenerator {
         if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             user += "\n\nNOTES:\n\(notes)"
         }
-        return try await dispatch(system: system, user: user, backend: backend)
+        return try await dispatch(system: system, user: user, backend: backend, job: .document)
     }
 
     /// Extracts concrete action items from the meeting as a list of strings.
@@ -232,7 +252,7 @@ final class NotesGenerator {
         if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             user += "\n\nNOTES:\n\(notes)"
         }
-        let raw = try await dispatch(system: system, user: user, backend: backend)
+        let raw = try await dispatch(system: system, user: user, backend: backend, job: .document)
         return raw
             .components(separatedBy: .newlines)
             .map { stripBullet($0) }
@@ -251,13 +271,17 @@ final class NotesGenerator {
         return s.trimmingCharacters(in: .whitespaces)
     }
 
-    private func dispatch(system: String, user: String, backend: NotesBackend,
+    /// One prompt, one reply, from whichever backend was chosen. `job` only
+    /// matters to an external AI (how much thinking the reply is worth); the
+    /// on-device model is asked the same way for everything.
+    private func dispatch(system: String, user: String, backend: NotesBackend, job: LLMJob,
                           onPartial: (@Sendable (String) -> Void)? = nil) async throws -> String {
         switch backend {
         case let .localEmbedded(model):
             return try await sendEmbedded(model: model, system: system, user: user, onPartial: onPartial)
-        case let .cloudOpenAICompatible(baseURL, apiKey, model):
-            return try await sendOpenAICompatible(baseURL: baseURL, apiKey: apiKey, model: model, system: system, user: user)
+        case let .cloud(connection):
+            return try await cloud.complete(LLMPrompt(system: system, user: user), job: job,
+                                            over: connection, onPartial: onPartial)
         }
     }
 
@@ -379,70 +403,5 @@ final class NotesGenerator {
         } catch let error as MLXEngine.EngineError {
             throw GenerationError(message: error.message)
         }
-    }
-
-    // MARK: - Cloud (OpenAI-compatible)
-
-    private func sendOpenAICompatible(baseURL: String, apiKey: String, model: String,
-                                      system: String, user: String) async throws -> String {
-        var base = baseURL.trimmingCharacters(in: .whitespaces)
-        if base.hasSuffix("/") { base.removeLast() }
-        guard let endpoint = URL(string: base + "/chat/completions") else {
-            throw GenerationError(message: "The cloud base URL in Settings isn't valid.")
-        }
-        let payload: [String: Any] = [
-            "model": model,
-            "temperature": 0.2,
-            "messages": [
-                ["role": "system", "content": system],
-                ["role": "user", "content": user]
-            ]
-        ]
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
-        request.timeoutInterval = 120
-
-        let (data, response) = try await send(request,
-            unreachable: "Couldn't reach the cloud model. Check the base URL in Settings and your connection.")
-        try checkStatus(response, data, context: "The cloud API")
-
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = json["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
-              let content = message["content"] as? String else {
-            throw GenerationError(message: "Couldn't read the cloud model's reply. Check the model name in Settings.")
-        }
-        return try nonEmpty(content)
-    }
-
-    // MARK: - Helpers
-
-    private func send(_ request: URLRequest, unreachable: String) async throws -> (Data, URLResponse) {
-        do {
-            return try await URLSession.shared.data(for: request)
-        } catch {
-            throw GenerationError(message: "\(unreachable) (\(error.localizedDescription))")
-        }
-    }
-
-    private func checkStatus(_ response: URLResponse, _ data: Data, context: String) throws {
-        guard let http = response as? HTTPURLResponse else {
-            throw GenerationError(message: "Unexpected response from \(context).")
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            let body = String(data: data, encoding: .utf8) ?? ""
-            throw GenerationError(message: "\(context) returned status \(http.statusCode). \(body.prefix(300))")
-        }
-    }
-
-    private func nonEmpty(_ content: String) throws -> String {
-        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            throw GenerationError(message: "The model returned an empty response. Try again, or switch the notes model.")
-        }
-        return trimmed
     }
 }

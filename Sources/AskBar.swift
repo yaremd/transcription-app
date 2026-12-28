@@ -83,12 +83,37 @@ enum AskBarMatch {
 /// answer streams into it. Shared by the bar, where questions are typed, and
 /// the panel, whose starters ask with one click.
 enum AskSession {
+    /// What answers. A seam for tests, which answer from a stub.
+    static var makeGenerator: () -> NotesGenerator = { NotesGenerator() }
+
     @MainActor
     static func ask(_ question: String, attachments: [AskAttachment] = [], context: AskContext) {
         let store = AskStore.shared
         let id = context.meetingID
         guard !store.busy.contains(id), !context.lines().isEmpty else { return }
         store.threads[id, default: []].append(AskMessage(role: .user, text: question, attachments: attachments))
+        answer(question, attachments: attachments, context: context, backend: context.backend)
+    }
+
+    /// The last question again, answered on the Mac, after the external AI
+    /// failed to answer it. The failed answer makes way for the new one.
+    @MainActor
+    static func answerOnDevice(context: AskContext) {
+        let store = AskStore.shared
+        let id = context.meetingID
+        guard !store.busy.contains(id), var thread = store.threads[id],
+              let failed = thread.last, failed.role == .assistant, failed.offersOnDevice,
+              let question = thread.last(where: { $0.role == .user }) else { return }
+        thread.removeLast()
+        store.threads[id] = thread
+        answer(question.text, attachments: question.attachments, context: context, backend: context.onDeviceBackend)
+    }
+
+    @MainActor
+    private static func answer(_ question: String, attachments: [AskAttachment], context: AskContext,
+                               backend: NotesBackend) {
+        let store = AskStore.shared
+        let id = context.meetingID
         store.threads[id, default: []].append(AskMessage(role: .assistant, text: "", streaming: true))
         store.busy.insert(id)
         let lines = context.lines()
@@ -96,8 +121,7 @@ enum AskSession {
         let participants = context.participants()
         let documents = AskAttachmentReader.documents(from: attachments)
         let hint = context.languageHint
-        let backend = context.backend
-        let generator = NotesGenerator()
+        let generator = makeGenerator()
         Task {
             do {
                 let stream = try await generator.ask(question: question, meetingID: id, lines: lines,
@@ -111,7 +135,16 @@ enum AskSession {
                     await MLXEngine.shared.touch()   // idle counts from the answer's end
                 }
             } catch {
-                await MainActor.run { finish(id, in: store, error: error.localizedDescription) }
+                // A refusal's partial text is not an answer and goes; anything
+                // else keeps what arrived, with the reason under it. Either
+                // way, when it was the external AI that failed, the Mac's own
+                // model is offered for the same question.
+                let discard = (error as? CloudFailure)?.discardsPartial ?? false
+                let offer = backend.isCloud && MLXEngine.isSupported
+                await MainActor.run {
+                    finish(id, in: store, error: error.localizedDescription,
+                           discardingPartial: discard, offeringOnDevice: offer)
+                }
                 if case .localEmbedded = backend {
                     await MLXEngine.shared.dropConversation(for: id)
                 }
@@ -128,13 +161,16 @@ enum AskSession {
     }
 
     @MainActor
-    private static func finish(_ id: UUID, in store: AskStore, error: String?) {
+    private static func finish(_ id: UUID, in store: AskStore, error: String?,
+                               discardingPartial: Bool = false, offeringOnDevice: Bool = false) {
         store.busy.remove(id)
         guard var thread = store.threads[id], let last = thread.indices.last,
               thread[last].role == .assistant else { return }
         thread[last].streaming = false
         if let error {
-            thread[last].text = thread[last].text.isEmpty ? error : thread[last].text + "\n\n" + error
+            let partial = discardingPartial ? "" : thread[last].text
+            thread[last].text = partial.isEmpty ? error : partial + "\n\n" + error
+            thread[last].offersOnDevice = offeringOnDevice
         } else if thread[last].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             thread[last].text = "No answer came back. Try asking again."
         }

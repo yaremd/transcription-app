@@ -686,9 +686,7 @@ final class AudioMonitor: ObservableObject {
         let hint = language.notesHint
         // Titles are a quick job — run them on the light model, not the heavy
         // notes model, so a name appears fast.
-        let backend: NotesBackend = settings.usingCloudNotes
-            ? .cloudOpenAICompatible(baseURL: settings.cloudBaseURL, apiKey: settings.cloudAPIKey, model: settings.cloudModel)
-            : .localEmbedded(model: settings.embeddedModelID)
+        let backend = settings.notesBackend
         Task { [weak self] in
             guard let self else { return }
             let title = try? await self.notesGenerator.suggestTitle(transcript: text, languageHint: hint, backend: backend)
@@ -790,9 +788,7 @@ final class AudioMonitor: ObservableObject {
         let hint = language.notesHint
         let jotted = notesForAIDuringSession
         let tmpl = template
-        let backend: NotesBackend = settings.usingCloudNotes
-            ? .cloudOpenAICompatible(baseURL: settings.cloudBaseURL, apiKey: settings.cloudAPIKey, model: settings.cloudModel)
-            : .localEmbedded(model: settings.embeddedModelID)
+        let backend = settings.notesBackend
         let meetingID = currentMeetingID
         Task { [weak self] in
             guard let self else { return }

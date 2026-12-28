@@ -10,6 +10,9 @@ struct AskMessage: Identifiable, Equatable {
     var attachments: [AskAttachment] = []
     /// Still arriving — the reply grows as the model writes it.
     var streaming = false
+    /// The external AI failed to answer this one, and the Mac's own model
+    /// can be asked instead.
+    var offersOnDevice = false
 }
 
 /// Ask threads live here rather than in a page's view state, so a
@@ -51,17 +54,20 @@ struct AskContext {
     let live: Bool
     let languageHint: String
     let backend: NotesBackend
+    /// What answers instead when the external AI fails and the user says so.
+    let onDeviceBackend: NotesBackend
     /// The transcript as the on-device conversation reads it.
     let lines: () -> [AskTranscriptFeed.Line]
-    /// The transcript as one block — the cloud backend, and language detection.
+    /// The transcript as one block — an external AI, and language detection.
     let transcriptText: () -> String
     /// "PARTICIPANTS: You = Dmytro; S1 = Daniel", when names are known.
     let participants: () -> String?
 }
 
 /// The Ask half of the companion: the conversation with this meeting,
-/// answered from its transcript on the Mac, during the meeting as well as
-/// after, with the Ask box at its foot, right under the answer it follows.
+/// answered from its transcript — on the Mac, or by the external AI when one
+/// is in use — during the meeting as well as after, with the Ask box at its
+/// foot, right under the answer it follows.
 struct AskPanel: View {
     let context: AskContext
     /// The page's Ask box, which moves here while this tab is open.
@@ -96,7 +102,9 @@ struct AskPanel: View {
                 ScrollView {
                     VStack(spacing: 8) {
                         ForEach(thread) { message in
-                            AskBubble(message: message)
+                            AskBubble(message: message,
+                                      answerOnDevice: offersOnDevice(message)
+                                          ? { AskSession.answerOnDevice(context: context) } : nil)
                         }
                         if !busy {
                             Button("Clear conversation") { store.threads[context.meetingID] = nil }
@@ -122,13 +130,29 @@ struct AskPanel: View {
         }
     }
 
+    /// Only the latest answer can be asked again: an older failure has a
+    /// newer question after it.
+    private func offersOnDevice(_ message: AskMessage) -> Bool {
+        message.offersOnDevice && !busy && message.id == thread.last?.id
+    }
+
+    /// Where the answer is written, said truthfully: "on your Mac" stops
+    /// being true the moment an external AI is in use.
+    private var answeredWhere: String {
+        switch context.backend {
+        case .localEmbedded: return "on your Mac"
+        case .cloud(let connection):
+            return connection.provider == .custom ? "through \(connection.displayName)" : "by \(connection.displayName)"
+        }
+    }
+
     /// Before the first question: what Ask does, where to type, and a few
     /// questions worth one click so nobody stares at an empty panel.
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(context.live
-                 ? "Answered from the transcript so far, on your Mac. Ask while it's still happening."
-                 : "Answered only from this meeting's transcript, on your Mac.")
+                 ? "Answered from the transcript so far, \(answeredWhere). Ask while it's still happening."
+                 : "Answered only from this meeting's transcript, \(answeredWhere).")
                 .font(Theme.sub)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -200,6 +224,9 @@ struct AskPanel: View {
 /// listed under it by name.
 private struct AskBubble: View {
     let message: AskMessage
+    /// Asks the same question of the Mac's own model, when the external AI
+    /// failed to answer and this is still the latest answer.
+    var answerOnDevice: (() -> Void)? = nil
 
     /// The model answers in Markdown; its **bold** and *italics* render as
     /// such instead of as asterisks. Line breaks stay where it put them, and
@@ -220,6 +247,9 @@ private struct AskBubble: View {
                         .font(Theme.body)
                         .lineSpacing(2)
                         .textSelection(.enabled)
+                }
+                if let answerOnDevice {
+                    OnDeviceFallbackButton(title: "Answer on this Mac instead", action: answerOnDevice)
                 }
                 if !message.attachments.isEmpty {
                     VStack(alignment: .leading, spacing: 3) {
