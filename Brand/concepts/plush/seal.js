@@ -2,10 +2,10 @@
    const s = new Seal(canvas, {coat:'lime'}); s.set('listen'); s.poke('nose'); */
 class Seal {
   static COATS = {
-    lime:  {a:[.80,.945,.40], b:[.93,.985,.70], d:[.40,.60,.15], cheek:[1,.60,.42], eye:[.03,.10,.075]},
-    snow:  {a:[.965,.955,.915], b:[1,1,.985], d:[.70,.68,.62], cheek:[1,.66,.58], eye:[.05,.08,.07]},
-    forest:{a:[.13,.42,.31], b:[.55,.80,.52], d:[.05,.20,.15], cheek:[.83,.95,.42], eye:[.93,1,.74]},
-    coral: {a:[1,.56,.44], b:[1,.82,.72], d:[.72,.25,.18], cheek:[1,.88,.45], eye:[.16,.05,.05]},
+    lime:  {a:[.755,.88,.32], b:[.86,.93,.62], d:[.42,.60,.10], cheek:[1,.66,.44], eye:[.035,.05,.045], m:[.97,.945,.82]},
+    snow:  {a:[.965,.955,.915], b:[1,1,.985], d:[.70,.68,.62], cheek:[1,.66,.58], eye:[.05,.08,.07], m:[1,.985,.94]},
+    forest:{a:[.13,.42,.31], b:[.55,.80,.52], d:[.05,.20,.15], cheek:[.83,.95,.42], eye:[.02,.06,.045], m:[.80,.92,.68]},
+    coral: {a:[1,.56,.44], b:[1,.82,.72], d:[.72,.25,.18], cheek:[1,.88,.45], eye:[.16,.05,.05], m:[1,.93,.84]},
   };
   static MODES = ['idle','listen','write','sealed','secret','sleep'];
 
@@ -155,24 +155,23 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
   _parts(){
     const ss=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)},mix=(a,b,t)=>a+(b-a)*t;
     // тіло: крапля з м'якою шиєю, сідає на пласку основу
-    this.body=d=>{const t=(d[1]+1)/2;let w=mix(1.02,.70,ss(.18,.80,t));w-=.035*Math.exp(-Math.pow((t-.60)/.08,2));let y=d[1]*1.16+.12;if(y<-.72)y=-.72-(1-Math.exp(-(-.72-y)*2.6))*.24;
-      const b=Math.exp(-Math.pow((d[1]+.25)/.45,2))*.06*Math.max(0,d[2]);return[d[0]*w,y,d[2]*(w*.94+b)]};
+    this.body=d=>{const t=(d[1]+1)/2;const w=mix(1.04,.91,ss(.25,.9,t));let y=d[1]*1.20+.14;if(y<-.70)y=-.70-(1-Math.exp(-(-.70-y)*2.6))*.26;return[d[0]*w,y,d[2]*w*.93]};
     const g=(p,x,y,r)=>p[2]>0?Math.exp(-((p[0]-x)**2+(p[1]-y)**2)/(r*r)):0;
-    const spots=[[-.10,1.10,.075],[.13,1.06,.06],[.02,.955,.05],[.60,-.12,.085],[.72,-.40,.07],[-.70,-.28,.075]];
-    const col=p=>{const ck=(g(p,-.47,.40,.115)+g(p,.47,.40,.115))*.85;const bl=ss(1.0,.15,Math.hypot(p[0]/.62,(p[1]+.38)/.62))*(p[2]>0?1:0)*.9;let sp=0;if(!this.o.icon)for(const s of spots)sp+=1-ss(s[2]*.7,s[2]*1.15,Math.hypot(p[0]-s[0],p[1]-s[1]));
-      const face=g(p,-.27,.56,.13)+g(p,.27,.56,.13)+g(p,0,.40,.20)*.8;return[Math.min(1,ck),bl,p[2]>0?Math.min(1,sp):0,1-.62*Math.min(1,face)]};
+    const spots=[[0,1.06,.066],[-.175,.925,.066],[.175,.925,.066]];
+    const col=p=>{const ck=(g(p,-.60,.36,.10)+g(p,.60,.36,.10))*.9;const bl=(1-ss(.86,1.08,Math.hypot(p[0]/.66,(p[1]+.42)/.62)))*(p[2]>0?1:0);let sp=0;for(const s of spots)sp+=1-ss(s[2]*.7,s[2]*1.15,Math.hypot(p[0]-s[0],p[1]-s[1]));
+      const face=g(p,-.385,.50,.10)+g(p,.385,.50,.10)+g(p,-.14,.35,.17)*.9+g(p,.14,.35,.17)*.9;return[Math.min(1,ck),bl,p[2]>0?Math.min(1,sp):0,1-.62*Math.min(1,face)]};
     if(this.o.icon)this.body=d=>[d[0]*1.75,d[1]*1.75+.36,d[2]*.76-.01];
     const q=this.o.detail||1;this.mBody=this._mesh(Math.round(180*q),Math.round(130*q),this.body,col);
     this.mPuff=this._mesh(56,40,d=>d,()=>[0,1,0,1]);
     // ласт: вісь -Y, від плеча до кінчика, пласкіший на кінці
-    this.mFlip=this._mesh(64,56,d=>{const t=(1-d[1])/2;return[d[0]*mix(.21,.25,ss(.2,.8,t)),-t*1.0+.08,d[2]*mix(.17,.095,t)]},(p,d)=>[0,ss(-.4,-1,p[1])*.45,0,1]);
+    this.mFlip=this._mesh(64,56,d=>{const t=(1-d[1])/2;return[d[0]*mix(.21,.25,ss(.2,.8,t)),-t*1.0+.08,d[2]*mix(.17,.095,t)]},(p,d)=>[0,0,0,1]);
     this.mTail=this._mesh(56,48,d=>{const t=(1-d[1])/2;const n=1-.16*Math.exp(-(d[0]*d[0])/.03)*ss(.85,1,t);return[d[0]*mix(.10,.27,ss(.1,.75,t)),-t*.74*n,d[2]*mix(.12,.07,t)]},()=>[0,.25,0,.9]);
     this.mBall=this._mesh(32,24,d=>d);
-    this.mNose=this._mesh(40,28,d=>{const dip=.16*Math.exp(-(d[0]*d[0])/.05)*Math.max(0,d[1]);return[d[0]*(1-.22*Math.max(0,-d[1])),d[1]-dip,d[2]]});
+    this.mNose=this._mesh(40,28,d=>{const dip=.16*Math.exp(-(d[0]*d[0])/.05)*Math.max(0,d[1]);return[d[0]*(1-.62*Math.max(0,-d[1])),d[1]*(d[1]<0?1.15:.85)-dip*.5,d[2]]});
     const arc=[];for(let i=0;i<=18;i++){const a=(.12+.76*i/18)*Math.PI;arc.push([Math.cos(a),Math.sin(a)-.55,.0])}
     this.mArc=this._tube(arc,t=>.2*Math.sqrt(Math.max(.05,1-Math.pow(Math.abs(t*2-1),6))));
     const w=[];for(let i=0;i<=12;i++){const t=i/12;w.push([t*.40,-.17*t*t+.02*t,-.16*t*t])}
-    this.mWhisk=this._tube(w,t=>.0085*(1-t*.65));
+    this.mWhisk=this._tube(w,t=>.0115*(1-t*.35));
     this.mBox=this._mesh(48,32,d=>{const e=.16,s=v=>Math.sign(v)*Math.pow(Math.abs(v),e);const m=Math.max(...d.map(Math.abs));return d.map(v=>v/m)});
     this.mWax=this._mesh(96,40,d=>{const a=Math.atan2(d[1],d[0]),r=Math.hypot(d[0],d[1]);const w=1+.055*Math.sin(a*9)+.03*Math.sin(a*4+1);const R=Math.pow(r,.55)*w;const l=r||1;return[d[0]/l*R,d[1]/l*R,d[2]*.17]});
     this.mPen=this._tube([[0,0,0],[0,.10,0],[0,.12,0],[0,.9,0]],t=>t<.05?.004:.048);
@@ -182,21 +181,21 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
   /* ---------- pointer ---------- */
   _ray(e){const r=this.c.getBoundingClientRect();const x=(e.clientX-r.left)/r.width*2-1,y=1-(e.clientY-r.top)/r.height*2;return this._hit(x,y,r.width/r.height)}
   _hit(nx,ny,asp){const f=Math.tan(.245)/this.o.zoom;const o=[this.o.cx,this.o.cy+.12,6.2];const d=[nx*f*asp,ny*f-.0,-1];
-    const c=[0,.12,0],q=[.92,1.2,.86];const a=d.map((v,i)=>v/q[i]),b=o.map((v,i)=>(v-c[i])/q[i]);const A=a[0]**2+a[1]**2+a[2]**2,B=2*(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]),C=b[0]**2+b[1]**2+b[2]**2-1,D=B*B-4*A*C;
+    const c=[0,.12,0],q=[1.06,1.2,.98];const a=d.map((v,i)=>v/q[i]),b=o.map((v,i)=>(v-c[i])/q[i]);const A=a[0]**2+a[1]**2+a[2]**2,B=2*(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]),C=b[0]**2+b[1]**2+b[2]**2-1,D=B*B-4*A*C;
     const pl=[o[0]+d[0]*6.2,o[1]+d[1]*6.2];if(D<0)return{hit:false,p:[pl[0],pl[1],0],pl};const t=(-B-Math.sqrt(D))/(2*A);return{hit:true,p:o.map((v,i)=>v+d[i]*t),pl}}
   _input(){
     const c=this.c;c.style.touchAction='pan-y';c.style.cursor='default';
-    addEventListener('pointermove',e=>{const h=this._ray(e);this.ptr=h.pl;this.ptrT=this.t;if(this.down){const dx=e.clientX-this.lx,dy=e.clientY-this.ly;this.moved+=Math.hypot(dx,dy);if(h.hit&&this.moved>14){this.pet=1;this.poke4=[...h.p,.32];this.flow[0]+=dx*.05;this.flow[1]-=dy*.05}}this.lx=e.clientX;this.ly=e.clientY;if(e.target===c)c.style.cursor=h.hit||this._flipHit(h.pl)?'pointer':'default'},{passive:true});
+    addEventListener('pointermove',e=>{const h=this._ray(e);this.ptr=h.pl;this.ptrT=this.t;if(this.down){const dx=e.clientX-this.lx,dy=e.clientY-this.ly;this.moved+=Math.hypot(dx,dy);if(h.hit&&this.moved>14){this.pet=1;this.poke4=[...h.p,.26];this.flow[0]+=dx*.05;this.flow[1]-=dy*.05}}this.lx=e.clientX;this.ly=e.clientY;if(e.target===c)c.style.cursor=h.hit||this._flipHit(h.pl)?'pointer':'default'},{passive:true});
     c.addEventListener('pointerdown',e=>{const h=this._ray(e);this.lx=e.clientX;this.ly=e.clientY;this.moved=0;if(h.hit||this._flipHit(h.pl)){this.down=h;this.poke4=[...h.p,.0];this.press=true}});
     const up=()=>{if(this.down&&this.moved<=14)this.poke(this._zone(this.down),this.down.p);this.down=null;this.press=false};
     addEventListener('pointerup',up);addEventListener('pointercancel',()=>{this.down=null;this.press=false});
   }
-  _flipHit(p){return Math.abs(p[0])<1.25&&Math.abs(p[0])>.7&&p[1]<.1&&p[1]>-.95}
-  _zone(h){const[x,y]=h.p;const yaw=(this.sp.tw?.x||0)*.6;if(Math.hypot(x-yaw,y-.40)<.2)return'nose';if(Math.abs(x)>.68&&y<.1)return'flipper';if(y>.78)return'head';if(y>.2)return'cheek';return'belly'}
+  _flipHit(p){return Math.abs(p[0])<1.3&&Math.abs(p[0])>.7&&p[1]<-.4&&p[1]>-1.05}
+  _zone(h){const[x,y]=h.p;const yaw=(this.sp.tw?.x||0)*.6;if(Math.hypot(x-yaw,y-.42)<.25)return'nose';if(Math.abs(x)>.62&&y<-.35)return'flipper';if(y>.78)return'head';if(y>.2)return'cheek';return'belly'}
   /* клік по тюленю */
   poke(zone='belly',p){
     const now=this.t;this.clicks=this.clicks.filter(t=>now-t<1.8);this.clicks.push(now);
-    p=p||{nose:[0,.4,.9],head:[0,1.1,.3],belly:[0,-.3,.95],cheek:[.45,.4,.7],flipper:[.9,-.4,.3]}[zone];
+    p=p||{nose:[0,.4,.9],head:[0,1.1,.3],belly:[0,-.3,.95],cheek:[.6,.4,.7],flipper:[.9,-.4,.3]}[zone];
     this.poke4=[...p,.55];this._kick('sq',-2.2);
     if(this.mode==='sleep'){this.set('idle');this.act={n:'startle',t:0,d:1.3};this._kick('sq',6);this._say('startle');return}
     if(this.clicks.length>=5){this.clicks=[];this.act={n:'spin',t:0,d:1.7};this._kick('sq',-3);this._say('spin');return}
@@ -210,22 +209,22 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
   step(dt){
     const S=Math.sin,m=this.mode;this.t+=dt;this.modeT+=dt;const t=this.t,mt=this.modeT,q=this.still?0:1;
     let sq=1+S(t*(m==='sleep'?1.5:2.3))*(m==='sleep'?.022:.010)*q,lean=0,pitch=0,twist=0,eye=1,arc=0,puff=0,hop=0,yaw=0;
-    let fl=[[-1.06,-.62,.42],[1.06,-.62,.42]],pad=0,wax=0,level=0,tail=S(t*1.7)*.10*q;
+    let fl=[[-1.04,-.82,.80],[1.04,-.82,.80]],pad=0,wax=0,level=0,tail=S(t*1.7)*.10*q;
     // погляд: за курсором, інакше сам роззирається
     if(this.ptr&&t-this.ptrT<4){this.look=[Math.max(-1,Math.min(1,this.ptr[0]/2.4)),Math.max(-1,Math.min(1,(this.ptr[1]-.4)/2))]}
     else{this.nextLook-=dt;if(this.nextLook<0){this.nextLook=1.6+Math.random()*3;this.lookIdle=Math.random()<.4?[0,0]:[(Math.random()-.5)*1.3,(Math.random()-.5)*.6]}this.look=this.lookIdle}
     twist=this.look[0]*.55;pitch=-this.look[1]*.17;lean=-this.look[0]*.05;
     this.nextBlink-=dt;if(this.nextBlink<0){this.nextBlink=Math.random()<.2?.22:2+Math.random()*3.5;this.blink=1}this.blink=Math.max(0,this.blink-dt*7.5);eye=1-S(Math.min(1,this.blink)*Math.PI);
-    if(m==='listen'){const sp=Math.max(0,S(t*.9)+.55);level=q*Math.min(1,sp)*(.45+.55*Math.abs(S(t*7.3)*S(t*3.1+1)));pitch+=.10;twist*=.45;lean+=S(t*.8)*.05*q;sq+=level*.018;puff=.12}
+    if(m==='listen'){const sp=Math.max(0,S(t*.9)+.55);level=q*Math.min(1,sp)*(.45+.55*Math.abs(S(t*7.3)*S(t*3.1+1)));pitch+=.10;twist*=.45;lean+=.13+S(t*.8)*.05*q;twist-=.12;sq+=level*.018;puff=.12}
     if(m==='write'){pad=1;pitch=.15;twist=-.10+S(t*1.1)*.05;const w=mt%5/5,row=Math.floor(w*4),f=w*4-row;fl[0]=[-.40,-.44,1.27];fl[1]=[.02+f*.28+S(t*26)*.012,-.10-row*.12+S(t*31)*.012,1.34];this.prog=w}
     if(m==='sealed'){wax=1;fl=[[-.36,-.28,1.22],[.36,-.28,1.22]];if(mt>.35&&mt<2.6){arc=1}pitch-=.03;hop=q*Math.max(0,S(mt*7))*(mt<1.35?.10:0)}
-    if(m==='secret'){fl=[[-.10,.33,1.10],[.12,.30,1.15]];twist=S(t*1.3)*.32*(mt>.8?1:0);pitch=.02;sq-=.02}
-    if(m==='sleep'){eye=0;arc=-1;sq-=.14;pitch=.22;twist=.12;lean=S(t*.75)*.025*q;puff=.15;fl=[[-1.0,-.80,.52],[1.0,-.80,.52]];tail=0}
+    if(m==='secret'){fl=[[-.08,.34,1.22],[.08,.32,1.26]];twist=S(t*1.3)*.32*(mt>.8?1:0);pitch=.02;sq-=.02}
+    if(m==='sleep'){eye=0;arc=-1;sq-=.30;pitch=.16;twist=.06;lean=S(t*.75)*.025*q;puff=.15;fl=[[-1.06,-.86,.72],[1.06,-.86,.72]];tail=.12}
     const a=this.act;if(a){a.t+=dt;const k=a.t/a.d,e=S(Math.min(1,k)*Math.PI);
       if(a.n==='giggle'){arc=1;lean+=S(a.t*24)*.07*(1-k);sq+=S(a.t*30)*.03*(1-k);if(!pad&&!wax)fl=[[-.36,-.36,1.0],[.36,-.36,1.0]]}
       if(a.n==='sneeze'){if(k<.5){sq+=.10*k*2;pitch-=.26*k*2;eye=1-k*1.7;puff=.5*k}else{if(!a.x){a.x=1;this._kick('sq',-9);this.flow[2]=3;this.flow[1]=-2}pitch+=.30*(1-k)*2;eye=0;arc=k<.8?-1:0}}
       if(a.n==='nod'){arc=1;pitch+=S(a.t*11)*.12*(1-k);sq-=.04*e}
-      if(a.n==='shy'){twist=-a.side*.5*e;lean+=a.side*.13*e;eye=k<.8?0:1;arc=k<.8?1:0;puff=.35*e;if(!pad&&!wax)fl[a.side<0?0:1]=[a.side*.42,.30,1.0]}
+      if(a.n==='shy'){twist=-a.side*.5*e;lean+=a.side*.13*e;eye=k<.8?0:1;arc=k<.8?1:0;puff=.35*e;if(!pad&&!wax)fl[a.side<0?0:1]=[a.side*.56,.22,1.05]}
       if(a.n==='wave'){const s=a.side>0?1:0;fl[s]=[a.side*(1.30+S(a.t*15)*.16),.72,.42];lean-=a.side*.09;arc=k<.7?1:0}
       if(a.n==='startle'){hop=Math.max(0,S(Math.min(1,k*2.4)*Math.PI))*.28;puff=1.1*(1-k);eye=1;arc=0;fl=[[-1.35,.1,.3],[1.35,.1,.3]]}
       if(a.n==='spin'){const z=Math.min(1,k/.6),u=z*z*(3-2*z);yaw=u*Math.PI*4;hop=S(z*Math.PI)*.34;if(k>.6){lean+=S(a.t*8)*.16*(1-k)*2.4;eye=.45}else arc=1;fl=[[-1.35,-.15,.2],[1.35,-.15,.2]]}
@@ -234,7 +233,7 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
     this.poke4[3]*=Math.exp(-dt*(this.press?0:9));if(this.press)this.poke4[3]+=(.42-this.poke4[3])*Math.min(1,dt*14);
     for(let i=0;i<3;i++)this.flow[i]=Math.max(-3,Math.min(3,this.flow[i]))*Math.exp(-dt*3.2);
     const px=this.sp.lean?.v||0,pt=this.sp.tw?.v||0,ps=this.sp.sq?.v||0;
-    const st=this.st={sq:Math.max(.6,Math.min(1.35,this._s('sq',sq,2.6,.32,dt))),lean:this._s('lean',lean,2.1,.42,dt),pitch:this._s('pitch',pitch,1.9,.6,dt),tw:this._s('tw',twist,1.5,.75,dt),
+    const st=this.st={sq:Math.max(.55,Math.min(1.35,this._s('sq',sq,2.6,.32,dt))),lean:this._s('lean',lean,2.1,.42,dt),pitch:this._s('pitch',pitch,1.9,.6,dt),tw:this._s('tw',twist,1.5,.75,dt),
       hop:hop,yaw,arc,eye:Math.max(0,eye),puff:this._s('puff',puff,2.4,.5,dt),level:this._s('lev',level,3,.9,dt),pad:Math.max(0,this._s('pad',pad,2.6,.55,dt)),wax:Math.max(0,this._s('wax',wax,2.4,.42,dt)),tail:this._s('tail',tail,1.6,.4,dt)};
     st.flow=[this.flow[0]-pt*.45+px*.5+S(t*1.3)*.12*q,this.flow[1]-ps*.55,this.flow[2]];
     st.fl=fl.map((f,i)=>f.map((v,j)=>this._s('f'+i+j,v,2.7,.55,dt)));
@@ -256,29 +255,29 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
     const sm=(mesh,M,col,gloss=0,kind=0,prog=0)=>{const u=this.sm.u;gl.uniformMatrix4fv(u.uM,false,M);gl.uniform3fv(u.uCol,col);gl.uniform1f(u.uGloss,gloss);gl.uniform1f(u.uKind,kind);gl.uniform1f(u.uProg,prog);gl.bindVertexArray(mesh.v);gl.drawElements(gl.TRIANGLES,mesh.n,gl.UNSIGNED_INT,0)};
     const A=Seal.at;
     uni(this.fur);gl.uniform3fv(this.fur.u.uDark,C.d);gl.uniform3fv(this.fur.u.uCheek,C.cheek);gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
-    const L=.125;
+    const L=.095;
     // ласти: від плеча до цілі. Двічі: спершу під хутро тіла, потім поверх
-    const flips=()=>{uni(this.fur);gl.enable(gl.CULL_FACE);s.fl.forEach((T,i)=>{const k=i?1:-1;const front=Math.min(1,Math.max(0,(T[2]-.45)/.6));const p=[k*(.70-.02*front),-.02+Math.max(0,T[1])*.12,.30+.22*front];let y=T.map((v,j)=>p[j]-v);const len=Math.hypot(...y);y=y.map(v=>v/len);
+    const flips=()=>{uni(this.fur);gl.enable(gl.CULL_FACE);s.fl.forEach((T,i)=>{const k=i?1:-1;const front=Math.min(1,Math.max(0,(T[2]-.45)/.6));const lo=Math.min(1,Math.max(0,(-.62-T[1])/.2)),p=[k*(.76-.02*front-.12*lo),-.08+Math.max(0,T[1])*.12-.44*lo,(.34+.24*front)*(1-lo)+.50*lo];let y=T.map((v,j)=>p[j]-v);const len=Math.hypot(...y);y=y.map(v=>v/len);
         let z=[k*.35*(1-front)+k*.25*front,.15,1];const dz=z[0]*y[0]+z[1]*y[1]+z[2]*y[2];z=z.map((v,j)=>v-y[j]*dz);const l=Math.hypot(...z);z=z.map(v=>v/l);const x=[y[1]*z[2]-y[2]*z[1],y[2]*z[0]-y[0]*z[2],y[0]*z[1]-y[1]*z[0]];
-        fur(this.mFlip,Seal.trs(p,x,y,z,[1,len/.92,1]),L*.72,46,C.a,C.b,26)})};
+        fur(this.mFlip,Seal.trs(p,x,y,z,[1-.14*lo,len/.92,1+.15*lo]),L*.85,64,C.a,C.b,26)})};
     // хвіст позаду, збоку
-    const drawTail=()=>{for(const k of[-1,1])fur(this.mTail,A(.80,-.72,-.42,[1,1,1],0,-.35,1.95+s.tail+k*.36),L*.7,38,C.a,C.b,22)};
+    const drawTail=()=>{for(const k of[-1,1])fur(this.mTail,A(.80,-.60,-.30,[.82,.86,.95],0,-.35,2.12+s.tail+k*.44),L*.85,52,C.a,C.b,22)};
     const cosY=Math.cos(s.yaw);if(!o.icon){if(cosY>=0)drawTail();gl.depthMask(false);flips();gl.depthMask(true)}
-    fur(this.mBody,A(0,0,0),o.icon?.085:L,o.icon?300:98,C.a,C.b);
+    fur(this.mBody,A(0,0,0),o.icon?.085:L,o.icon?300:150,C.a,C.b);
     if(cosY<0&&!o.icon)drawTail();
     // щічки мордочки
-    const fz=.735;for(const k of[-1,1])fur(this.mPuff,A(k*.098,.335,fz+.005,[.132,.105,.105]),.05,o.icon?64:26,C.a,C.b,18);
+    const fz=o.icon?.80:.875,I=o.icon?1:0,fy=Math.min(1.32,1/s.sq);gl.uniform3fv(this.fur.u.uDark,C.m.map((v,i)=>v*[.70,.64,.50][i]));for(const k of[-1,1])fur(this.mPuff,A(k*.150,.345,fz,[.178,.150*fy,.135]),.045,I?80:44,C.m,C.m,20);gl.uniform3fv(this.fur.u.uDark,C.d);
     // гладке обличчя
     uni(this.sm);gl.disable(gl.CULL_FACE);
     const open=s.arc===0?s.eye:0;
-    for(const k of[-1,1]){const B=o.icon?1.6:1,x=k*.27,y=.565,z=.70+(o.icon?.07:0);
-      if(s.arc!==0||open<.12){const up=s.arc>0?1:-1;sm(this.mArc,A(x,y,z+.035,[.074,.062*(s.arc===0?.15:up),.074],0,k*.35,0),C.eye,.5)}
-      else{const e=.35+.65*open;sm(this.mBall,A(x,y,z,[.066*B,.078*e*B,.058],0,k*.35,0),C.eye,1)
-        if(open>.6)sm(this.mBall,A(x-.018*B+k*.012,y+.030*B,z+.052,[.016*B,.017*B,.012]),this.o.coat==='forest'?[.2,.45,.35]:[1,1,1],0)}}
-    sm(this.mNose,A(0,.425,fz+.115,o.icon?[.104,.070,.062]:[.088,.060,.058]),this.o.coat==='forest'?[.03,.10,.075]:C.eye,.75);
-    for(const k of[-1,1])for(const j of[0,1])sm(this.mWhisk,A(k*.17,.35-j*.055,fz+.07,[k*(.8-j*.12),1,1],0,0,k*(.06-j*.22)),C.d,.1);
-    if(s.pad>.02){const g=s.pad;sm(this.mBox,A(-.10,-.32,1.22,[.34*g,.36*g,.022*g],-.22,.10,.06),[.98,.99,.95],.05,1,this.prog||0)}
-    if(s.wax>.02){const g=s.wax;sm(this.mWax,A(0,-.26,1.25,[.37*g,.37*g,.37*g],-.08,0,Math.sin(this.t*1.6)*.07+(1-g)*2),[.80,.29,.22],.45,2)}
+    for(const k of[-1,1]){const B=I?1.35:1,x=k*.385,y=.505,z=I?.745:.862;
+      if(s.arc!==0||open<.12){const up=s.arc>0?1:-1;sm(this.mArc,A(x,y,z+.035,[.078,.060*(s.arc===0?.15:up),.078],0,k*.35,0),C.eye,.5)}
+      else{const e=.35+.65*open;sm(this.mBall,A(x,y,z,[.060*B,.066*e*B*fy,.05],0,k*.35,0),C.eye,1)
+        if(open>.6)sm(this.mBall,A(x-.014*B+k*.008,y+.024*B,z+.046,[.014*B,.015*B,.010]),[1,1,1],0)}}
+    sm(this.mNose,A(0,.470,fz+.115,[.098,.068*fy,.062]),this.o.coat==='forest'?[.03,.10,.075]:[.17,.145,.135],.12);
+    for(const k of[-1,1])for(const j of[0,1])sm(this.mWhisk,A(k*.29,.375-j*.06,fz+.11,[k*(.82-j*.10),1.35,1.15],0,0,k*(-.10-j*.34)),this.o.coat==='forest'?[.80,.92,.68]:[.36,.27,.20],.1);
+    if(s.pad>.02){const g=s.pad;sm(this.mBox,A(-.02,-.30,1.24,[.34*g,.36*g,.022*g],-.22,.10,.06),[.98,.99,.95],.05,1,this.prog||0)}
+    if(s.wax>.02){const g=s.wax;sm(this.mWax,A(0,-.26,1.25,[.37*g,.37*g,.37*g],-.08,0,Math.sin(this.t*1.6)*.07+(1-g)*2),[.70,.16,.14],.45,2)}
     if(s.pad>.02){const T=s.fl[1],g=s.pad;sm(this.mPen,A(T[0]-.06,T[1]+.0,T[2]+.02,[g,.62*g,g],.55,0,-.55),[.98,.78,.22],.4)}
     if(!o.icon)flips();
   }
