@@ -95,6 +95,9 @@ struct LocalScribeApp: App {
                 // be realized, and then no pill / no meeting nudge would appear.
                 .onAppear {
                     LibraryWindow.open = { openWindow(id: Self.mainWindowID) }
+                    #if DEBUG
+                    DemoDriver.prompt = { detector.stage($0) }
+                    #endif
                     // A demo run must never listen for calls: with auto-start
                     // on, a screenshot instance once recorded 20 s of whatever
                     // the Mac was playing into its scratch container.

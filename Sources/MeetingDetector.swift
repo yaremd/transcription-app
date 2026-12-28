@@ -125,7 +125,6 @@ final class MeetingDetector: ObservableObject {
 
     private func showStartNudge(for app: CallApp) {
         show(MeetingNudgeView(
-            icon: "record.circle", tint: Theme.red,
             // A native call app holding the mic is a meeting; a browser
             // holding it is probably one — say it with exactly that much
             // confidence.
@@ -146,7 +145,6 @@ final class MeetingDetector: ObservableObject {
 
     private func showEndedNudge() {
         show(MeetingNudgeView(
-            icon: "checkmark", tint: Theme.green,
             title: "Meeting ended",
             subtitle: "Saved. Open it to read your notes.",
             primaryLabel: "Open",
@@ -157,6 +155,17 @@ final class MeetingDetector: ObservableObject {
             secondaryLabel: "Dismiss",
             secondary: { [weak self] in self?.hide() }), hideAfter: 30)
     }
+
+    #if DEBUG
+    /// Either prompt, for a demo run: it never listens for calls.
+    func stage(_ prompt: String) {
+        switch prompt {
+        case "ended": showEndedNudge()
+        case "browser": showStartNudge(for: CallApp(root: "com.google.Chrome", name: "Chrome", isBrowser: true))
+        default: showStartNudge(for: CallApp(root: "us.zoom", name: "Zoom", isBrowser: false))
+        }
+    }
+    #endif
 
     private func show(_ view: MeetingNudgeView, hideAfter seconds: TimeInterval) {
         hide()
@@ -480,11 +489,9 @@ private final class CallAudioWatcher {
 
 // MARK: - The nudge's face
 
-/// A small floating card: what happened, and the two choices. Non-activating,
-/// so answering it never steals focus from the call.
+/// A small floating card: who is asking, what happened, and the two choices.
+/// Non-activating, so answering it never steals focus from the call.
 private struct MeetingNudgeView: View {
-    let icon: String
-    let tint: Color
     let title: String
     let subtitle: String
     let primaryLabel: String
@@ -492,32 +499,36 @@ private struct MeetingNudgeView: View {
     let secondaryLabel: String
     let secondary: @MainActor () -> Void
 
+    private static let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(tint).frame(width: 24, height: 24)
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
+            // Seal asks from behind other apps, so its face says who it is.
+            SealMark()
+                .fill(Theme.accent, style: FillStyle(eoFill: true))
+                .frame(width: 28, height: 28)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(Theme.bodyMedium)
                 Text(subtitle)
-                    .font(Theme.meta)
+                    .font(Theme.sub)
                     .foregroundStyle(.secondary)
             }
-            Spacer(minLength: 4)
-            Button(primaryLabel, action: primary)
-                .buttonStyle(.linearPrimaryCompact)
-                .keyboardShortcut(.defaultAction)
-            Button(secondaryLabel, action: secondary)
-                .buttonStyle(.linearQuietCompact)
+            HStack(spacing: 14) {
+                Button(secondaryLabel, action: secondary)
+                    .buttonStyle(.quietWord)
+                Button(primaryLabel, action: primary)
+                    .buttonStyle(.linearPrimaryCompact)
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(.leading, 12)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.border, lineWidth: 1))
+        .padding(.leading, 12)
+        .padding(.trailing, 14)
+        .padding(.vertical, 12)
+        .background(Theme.surface, in: Self.shape)
+        .overlay(Self.shape.strokeBorder(Theme.border, lineWidth: 1))
         .fixedSize()
     }
 }

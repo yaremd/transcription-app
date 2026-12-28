@@ -74,6 +74,11 @@ final class CustomTemplateStore: ObservableObject {
     }()
 
     convenience init() {
+        // A demo run's templates stay with its meetings, out of the real list.
+        if let demo = DemoMode.container {
+            self.init(fileURL: demo.appendingPathComponent("templates.json"))
+            return
+        }
         let fm = FileManager.default
         let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fm.temporaryDirectory

@@ -63,7 +63,7 @@ enum Theme {
     /// Linear indigo, and the sidebar selection alone stayed purple. Match
     /// `selection`, never `accent` — the asset also drives white-on-accent
     /// system chrome, and white on lime is unreadable.
-    static let selection = dynamic(light: 0x14513C, dark: 0x1E5C46)
+    static let selection = dynamic(light: 0x14513C, dark: 0x2B8260)
 
     /// Others / system audio / success.
     ///
@@ -240,16 +240,15 @@ enum Theme {
 
 // MARK: - Section label
 
-/// The 11pt uppercase tracked label that heads each content section.
+/// The quiet words over a field or a group in a sheet.
 struct SectionLabel: View {
     let text: String
 
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 11, weight: .semibold))
-            .tracking(0.7)
+        Text(text)
+            .font(.system(size: 12, weight: .medium))
             .foregroundStyle(.secondary)
     }
 }
@@ -430,14 +429,15 @@ extension ButtonStyle where Self == LinearButtonStyle {
     static var linearPrimary: LinearButtonStyle { .init(kind: .primary) }
     static var linearQuiet: LinearButtonStyle { .init(kind: .quiet) }
     static var linearDestructive: LinearButtonStyle { .init(kind: .destructive) }
-    static var linearQuietCompact: LinearButtonStyle { .init(kind: .quiet, compact: true) }
-    static var linearDestructiveCompact: LinearButtonStyle { .init(kind: .destructive, compact: true) }
+    // The small ones are pills, like every other button on the pages.
+    static var linearQuietCompact: LinearButtonStyle { .init(kind: .quiet, compact: true, capsule: true) }
+    static var linearDestructiveCompact: LinearButtonStyle { .init(kind: .destructive, compact: true, capsule: true) }
     /// A caller-supplied tint is a saturated semantic color (red, green),
     /// dark enough for white in both appearances.
     static func linearPrimary(tint: Color) -> LinearButtonStyle {
         .init(kind: .primary, tint: tint, onTint: .white)
     }
-    static var linearPrimaryCompact: LinearButtonStyle { .init(kind: .primary, compact: true) }
+    static var linearPrimaryCompact: LinearButtonStyle { .init(kind: .primary, compact: true, capsule: true) }
 }
 
 // MARK: - Text fields

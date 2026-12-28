@@ -28,7 +28,13 @@ enum DemoDriver {
 
     /// Once: a window opened again later doesn't begin the steps anew.
     private static var started = false
-    private static var window: NSWindow? { LibraryWindow.current }
+    private static var window: NSWindow? { chosen ?? LibraryWindow.current }
+    /// Another window that the steps are for: Settings, a sheet, a popover.
+    private static weak var chosen: NSWindow?
+
+    /// Puts up the prompt that offers to record a call ("zoom", "browser"),
+    /// or the one after it ("ended").
+    static var prompt: ((String) -> Void)?
 
     /// The size of the window once it has been moved out of sight.
     private static var away: NSSize?
@@ -118,8 +124,15 @@ enum DemoDriver {
             guard let window, let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                                                wheel1: Int32(-(numbers.first ?? 0)), wheel2: 0, wheel3: 0),
                   let event = NSEvent(cgEvent: cg) else { return }
-            scrollView(in: window.contentView)?.scrollWheel(with: event)
+            let page = scrollView(in: window.contentView)
+            page?.scrollWheel(with: event)
             await pause(0.4)
+            // A form in another window doesn't listen to the wheel here.
+            if chosen != nil, let page {
+                page.contentView.scroll(to: NSPoint(x: 0, y: page.contentView.bounds.minY + (numbers.first ?? 0)))
+                page.reflectScrolledClipView(page.contentView)
+                await pause(0.2)
+            }
         case "type":
             for character in rest.replacingOccurrences(of: "\\n", with: "\r") {
                 key(String(character))
@@ -138,6 +151,13 @@ enum DemoDriver {
             guard let window, let url = DemoMode.container?.appendingPathComponent("shot-wanted") else { return }
             NSApp.windows.forEach { $0.displayIfNeeded() }
             await pause(0.15)
+            if let folder = ProcessInfo.processInfo.environment["SEAL_DEMO_DRAW"] {
+                guard let picture = drawing(of: window) else { return }
+                let look = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "dark" : "light"
+                try? picture.representation(using: .png, properties: [:])?
+                    .write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(rest)-\(look).png"))
+                return
+            }
             try? "\(window.windowNumber) \(rest)".write(to: url, atomically: true, encoding: .utf8)
             for _ in 0..<200 where FileManager.default.fileExists(atPath: url.path) { await pause(0.05) }
         // The window closed, and Seal opened again: from its own menus and
@@ -154,8 +174,23 @@ enum DemoDriver {
                                                transactionID: AETransactionID(kAnyTransactionID))
             _ = try? event.sendEvent(options: .noReply, timeout: 2)
             await pause(1)
+        case "use":
+            chosen = nil
+            let all = NSApp.windows.filter(\.isVisible)
+            if rest == "sheet" { chosen = window?.attachedSheet } else {
+                chosen = all.first { "\($0.title) \($0.identifier?.rawValue ?? "") \($0.className)".contains(rest) }
+            }
+            if chosen == nil, rest != "main" { say("no window \(rest)") }
+        case "prompt":
+            prompt?(rest)
+            await pause(0.5)
+        case "menu":
+            if let item = item(rest, in: NSApp.mainMenu), let menu = item.menu {
+                menu.performActionForItem(at: menu.index(of: item))
+            } else { say("no menu item \(rest)") }
+            await pause(0.8)
         case "windows":
-            say(NSApp.windows.filter { $0.level != .statusBar && !$0.className.contains("StatusBar") }.map { "\($0.windowNumber) \(type(of: $0)) \($0.frame) visible=\($0.isVisible) key=\($0.isKeyWindow)" }
+            say(NSApp.windows.filter { $0.level != .statusBar && !$0.className.contains("StatusBar") }.map { "\($0.windowNumber) \(type(of: $0)) \"\($0.title)\" \($0.identifier?.rawValue ?? "-") \($0.frame) visible=\($0.isVisible) key=\($0.isKeyWindow)" }
                 .joined(separator: "\n"))
         case "read": await read(rest, numbers)
         case "pick":
@@ -252,11 +287,57 @@ enum DemoDriver {
         }
     }
 
+    /// The window drawn by itself, for when the screens are off and nothing
+    /// can be photographed. All of it comes out but the glass.
+    private static func drawing(of window: NSWindow) -> NSBitmapImageRep? {
+        guard let content = window.contentView, let frame = content.superview, let whole = drawn(frame, in: frame.bounds)
+        else { return nil }
+        guard chosen == nil, let page = scrollView(in: content)?.documentView,
+              let out = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: whole.pixelsWide, pixelsHigh: whole.pixelsHigh,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return whole }
+        out.size = frame.bounds.size
+        guard let context = NSGraphicsContext(bitmapImageRep: out) else { return whole }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = context
+        window.effectiveAppearance.performAsCurrentDrawingAppearance {
+            NSColor(Theme.background).setFill()
+            frame.bounds.fill()
+        }
+        // The page and the bar on it are left out of the whole: a scroll view
+        // on macOS 26 shows them through the blur at its edges.
+        let bars = content.subviews.filter { "\(type(of: $0))" == "ContainerView" }
+        for part in [page] + bars {
+            guard let picture = drawn(part, in: part.visibleRect) else { continue }
+            lay(picture, on: part.convert(part.visibleRect, to: nil))
+        }
+        lay(whole, on: frame.bounds)
+        return out
+    }
+
+    /// Over what is already there. A picture drawn by itself replaces it.
+    private static func lay(_ picture: NSBitmapImageRep, on rect: NSRect) {
+        let image = NSImage(size: rect.size)
+        image.addRepresentation(picture)
+        image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+    }
+
+    private static func drawn(_ view: NSView, in rect: NSRect) -> NSBitmapImageRep? {
+        guard let picture = view.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
+        view.cacheDisplay(in: rect, to: picture)
+        return picture
+    }
+
+    /// The biggest one that shows: a page, not a field on it.
     private static func scrollView(in view: NSView?) -> NSScrollView? {
-        guard let view else { return nil }
-        if let scroll = view as? NSScrollView, scroll.frame.height > 200 { return scroll }
-        for child in view.subviews { if let found = scrollView(in: child) { return found } }
-        return nil
+        guard let view, !view.isHidden else { return nil }
+        let all = [view as? NSScrollView] + view.subviews.map { scrollView(in: $0) }
+        return all.compactMap { $0 }.max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+    }
+
+    private static func item(_ title: String, in menu: NSMenu?) -> NSMenuItem? {
+        menu?.items.lazy.compactMap { $0.title == title ? $0 : item(title, in: $0.submenu) }.first
     }
 
     /// The entries of the last menu that was read, by their titles.
