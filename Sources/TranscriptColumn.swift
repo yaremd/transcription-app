@@ -141,13 +141,13 @@ struct TranscriptColumn: View {
                 .background {
                     RoundedRectangle(cornerRadius: 10)
                         .fill(highlighted.contains(item.id) ? Theme.hover : .clear)
-                        .padding(.horizontal, -12)
+                        .padding(.horizontal, -8)
                         .padding(.vertical, -6)
                 }
                 .overlay(alignment: .topLeading) {
                     if let star = stars[item.id] {
                         StarMark(star: star) { toggleStar(star) }
-                            .offset(x: -22, y: 1)
+                            .offset(x: -26, y: 1)   // clear of the highlight, inside the margin
                     }
                 }
                 .accessibilityActions {

@@ -160,7 +160,7 @@ final class MicCapturer {
         log.notice("substitute mic heard nothing while the call was active; falling back to the default input")
         do {
             try startEngine()
-            onNotice?("Switched to your headset's mic — the Mac's microphone wasn't picking you up.")
+            onNotice?("Switched to your headset's mic. The Mac's microphone wasn't picking you up.")
         } catch {
             onError?("The microphone stopped while switching devices: \(error.localizedDescription)")
         }
@@ -214,7 +214,7 @@ final class MicCapturer {
                 }
             } else if !warnedMissingPreferred {
                 warnedMissingPreferred = true
-                onNotice?("Your chosen microphone isn't connected — using the automatic choice instead.")
+                onNotice?("Your chosen microphone isn't connected. Using the automatic choice instead.")
             }
         }
 
@@ -237,12 +237,12 @@ final class MicCapturer {
                     onNotice?("Using \(wired.name) so your headphones keep full audio quality.")
                 } else {
                     log.warning("couldn't switch capture to \(wired.name, privacy: .public) (err \(status)); staying on the Bluetooth mic")
-                    onNotice?("Recording from your Bluetooth headset's mic — headphone audio may sound worse while recording.")
+                    onNotice?("Recording from your Bluetooth headset's mic. Headphone audio may sound worse while recording.")
                 }
             } else {
                 // No wired mic on this Mac: the degradation is unavoidable,
                 // but at least it isn't a mystery.
-                onNotice?("Recording from your Bluetooth headset's mic — headphone audio may sound worse while recording.")
+                onNotice?("Recording from your Bluetooth headset's mic. Headphone audio may sound worse while recording.")
             }
         }
 
@@ -519,7 +519,7 @@ final class MicCapturer {
             // Rebuilds the tap, resets the heartbeat, and re-arms this watchdog
             // for a fresh opening verdict on the new engine.
             try startEngine()
-            onNotice?("The microphone stopped responding — restarting it.")
+            onNotice?("The microphone stopped responding. Restarting it.")
         } catch {
             onError?("The microphone stopped and couldn't be restarted: \(error.localizedDescription)")
         }

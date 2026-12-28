@@ -159,7 +159,7 @@ final class SystemAudioCapturer: NSObject, SCStreamOutput {
         stopProcessTap()
         do {
             try startProcessTap()
-            onNotice?("The call's audio stopped arriving — Seal reconnected to it.")
+            onNotice?("The call's audio stopped arriving. Seal reconnected to it.")
         } catch {
             log.error("rebuilding the tap failed: \(error.localizedDescription, privacy: .public)")
         }
