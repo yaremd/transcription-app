@@ -1,0 +1,46 @@
+name: Download stats
+
+# Writes GitHub's download totals down once a day, so growth is visible.
+# Result: the README on the `stats` branch. Touches nothing else: not main,
+# not the site, not the app.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+  # Runs once right away when this file changes, so an edit is proven at once.
+  push:
+    branches: [main]
+    paths: [".github/workflows/download-stats.yml", "scripts/download-history.py"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: download-stats
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Open the stats branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch origin +refs/heads/stats:refs/remotes/origin/stats; then
+            git worktree add -B stats ../stats origin/stats
+          else
+            git worktree add --orphan -b stats ../stats
+          fi
+      - name: Take today's snapshot
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > ../releases.json
+          python3 scripts/download-history.py ../releases.json ../stats
+      - name: Save it
+        working-directory: ../stats
+        run: |
+          git add downloads.csv README.md
+          git diff --cached --quiet || { git commit -m "Downloads on $(date -u +%F)"; git push origin stats; }
