@@ -20,7 +20,7 @@ product
 - Lightweight, simple, fast — the standing priority. Prefer removing chrome over adding it.
 - Native macOS components with Linear-style restraint (see DESIGN.md); no invented affordances for standard tasks.
 - Everything is free since 1.3 (`Monetization.enabled = false`). The Free/Pro line, store and licensing stay in the code behind that one switch; if it is ever flipped back, Pro gates only the deeper AI passes, never history or export.
-- No telemetry, ever. The in-app problem report is the only feedback channel.
+- No telemetry, ever. Feedback is an email the user reads and sends: the problem report (Share menu, Help menu) and one question, asked once after the third meeting (`Feedback`).
 
 ## Anti-references
 - Dashboard-y SaaS clutter, badge noise, permanent status banners.
