@@ -15,7 +15,8 @@ enum PageTab: String, CaseIterable, Identifiable {
 @MainActor @Observable
 final class Stage {
     enum Place { case firstRun, home, day, page }
-    enum Phase { case live, writing, saved }
+    /// Ahead: opened from the calendar before it starts, to jot things down.
+    enum Phase { case ahead, live, writing, saved }
 
     var place = Place.home
     var homeTab = HomeTab.meetings
@@ -30,6 +31,8 @@ final class Stage {
     var elapsed = 760
     /// A meeting from the calendar is about to start.
     var soon = false
+    var searching = false
+    var find = ""
     /// The line being typed on the live page.
     var draft = ""
     var question = ""
@@ -42,22 +45,33 @@ final class Stage {
 
     var clock: String { String(format: "%d:%02d", elapsed / 60, elapsed % 60) }
     var isLive: Bool { phase == .live }
+    /// Your own lines can be typed before and during a meeting.
+    var isTyping: Bool { phase == .live || phase == .ahead }
 
     // MARK: What the buttons do
 
     func open(_ meeting: Meeting) {
-        guard meeting.startsIn == nil else { return }
         self.meeting = meeting
-        phase = .saved
+        if meeting.startsIn != nil {
+            self.meeting.jots = []
+            self.meeting.lines = []
+            phase = .ahead
+        } else {
+            phase = .saved
+        }
         pageTab = .notes
         answer = nil
         place = .page
     }
 
     func record() {
+        commitDraft()
+        // Recording from the meeting's own page keeps what you typed before it.
+        let before = place == .page && phase == .ahead ? meeting.jots : []
         meeting = Sample.review
-        meeting.jots = []
+        meeting.jots = before
         meeting.lines = []
+        searching = false
         elapsed = 0
         phase = .live
         pageTab = .notes
@@ -89,6 +103,7 @@ final class Stage {
 
     func goHome() {
         answer = nil
+        if phase == .ahead { phase = .saved }
         place = .home
     }
 
@@ -103,7 +118,8 @@ final class Stage {
         let asked = question.trimmingCharacters(in: .whitespacesAndNewlines)
         question = ""
         guard !asked.isEmpty else { return }
-        answer = Answer(question: asked, text: Sample.answer.text)
+        let known = meeting.id == Sample.review.id ? Sample.reviewAnswer : Sample.answer
+        answer = Answer(question: asked, text: known.text)
     }
 
     func toggle(_ step: Step) {

@@ -12,7 +12,7 @@ shots="$here/.build/shots"
 mkdir -p "$shots"
 names=("$@")
 if [ ${#names[@]} -eq 0 ]; then
-  names=(home soon todo live elsewhere beside notes transcript ask firstrun day)
+  names=(firstrun home soon search todo ahead start live saidsofar writing done donesaid doneask donemenu doneshare homeafter elsewhere beside notes transcript ask day menu share menulive)
 fi
 list=""
 for name in "${names[@]}"; do

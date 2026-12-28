@@ -53,6 +53,19 @@ struct Day: Identifiable, Hashable {
     var meetings: [Meeting]
 }
 
+/// A meeting the search found, with the line that matched.
+struct Found: Identifiable, Hashable {
+    let id: String
+    var meeting: Meeting
+    var line: String
+}
+
+struct FoundDay: Identifiable, Hashable {
+    let id: String
+    var name: String
+    var found: [Found]
+}
+
 struct Answer: Equatable {
     var question: String
     var text: String
@@ -149,6 +162,20 @@ enum Sample {
         Day(id: "friday", name: "Friday 13 November", meetings: [investor, pricing]),
     ]
 
+    /// What "legal" finds.
+    static let foundWord = "legal"
+    static let found = [
+        FoundDay(id: "today", name: "Today", found: [
+            Found(id: "f1", meeting: pilot, line: "Dana: Legal asked for a one-page summary of what stays on the device."),
+        ]),
+        FoundDay(id: "yesterday", name: "Yesterday", found: [
+            Found(id: "f2", meeting: oneToOne, line: "Priya wants legal to see the research plan first."),
+        ]),
+        FoundDay(id: "friday", name: "Friday 13 November", found: [
+            Found(id: "f3", meeting: pricing, line: "Leo checks the refund line with legal."),
+        ]),
+    ]
+
     /// The day page's own words: a note and the day's to-dos.
     static let dayNote = "Ask Tom about the release date before lunch."
     static let daySteps = [
@@ -156,6 +183,10 @@ enum Sample {
         Step(id: "d2", text: "Share two follow-up templates with Marcus"),
         Step(id: "d3", text: "Book the room for the workshop", done: true),
     ]
+
+    static let reviewAnswer = Answer(
+        question: "What did Tom promise?",
+        text: "The shorter text for step two, by tomorrow.")
 
     static let answer = Answer(
         question: "What did we promise legal?",

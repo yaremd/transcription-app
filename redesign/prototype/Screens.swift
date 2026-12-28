@@ -52,7 +52,12 @@ struct SealToolbar: ToolbarContent {
                 .fixedSize()
             }
             ToolbarItem(placement: .primaryAction) {
-                Button("Find a meeting", systemImage: "magnifyingglass") {}
+                if stage.searching {
+                    FindField(stage: stage)
+                } else {
+                    Button("Find a meeting", systemImage: "magnifyingglass") { stage.searching = true }
+                        .keyboardShortcut("f", modifiers: .command)
+                }
             }
         case .day:
             ToolbarItemGroup(placement: .navigation) {
@@ -67,21 +72,64 @@ struct SealToolbar: ToolbarContent {
             ToolbarItem(placement: .navigation) {
                 Button("All meetings", systemImage: "chevron.left", action: stage.goHome)
             }
-            ToolbarItem(placement: .principal) {
-                Picker("Show", selection: $stage.pageTab) {
-                    ForEach(PageTab.allCases) { Text($0.rawValue).tag($0) }
+            if stage.phase != .ahead {
+                ToolbarItem(placement: .principal) {
+                    Picker("Show", selection: $stage.pageTab) {
+                        ForEach(PageTab.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-            }
-            ToolbarItemGroup(placement: .primaryAction) {
-                if !stage.isLive {
-                    Button("Share", systemImage: "square.and.arrow.up") {}
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if !stage.isLive { ShareMenu() }
+                    MoreMenu(live: stage.isLive)
                 }
-                MoreMenu(live: stage.isLive)
             }
         }
+    }
+}
+
+/// The magnifier, opened: ⌘F, type, and the list below becomes the answers.
+struct FindField: View {
+    @Bindable var stage: Stage
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("Find a meeting", text: $stage.find)
+                .textFieldStyle(.plain)
+                .foregroundStyle(.primary)
+                .focused($typing)
+                .onAppear { typing = !stage.still }
+            Button("Close search", systemImage: "xmark.circle.fill") {
+                stage.find = ""
+                stage.searching = false
+            }
+            .buttonStyle(.plain)
+            .labelStyle(.iconOnly)
+            .foregroundStyle(.tertiary)
+            .keyboardShortcut(.cancelAction)
+        }
+        .padding(.horizontal, 9)
+        .frame(width: 210)
+    }
+}
+
+/// The ways a meeting leaves Seal.
+struct ShareMenu: View {
+    var body: some View {
+        Menu("Share", systemImage: "square.and.arrow.up") {
+            Button("Copy notes", systemImage: "doc.on.doc") {}
+            Button("Copy transcript", systemImage: "text.quote") {}
+            Divider()
+            Button("Save as PDF…", systemImage: "doc.richtext") {}
+            Button("Save as Word…", systemImage: "doc") {}
+            Button("Save as Markdown…", systemImage: "number") {}
+        }
+        .menuIndicator(.hidden)
     }
 }
 
@@ -125,6 +173,9 @@ struct HomePage: View {
 
     var body: some View {
         switch stage.homeTab {
+        case _ where stage.searching:
+            FoundList(open: stage.open)
+                .padding(.top, 20)
         case .meetings:
             VStack(alignment: .leading, spacing: 26) {
                 ForEach(stage.days) { day in
@@ -201,6 +252,111 @@ struct MeetingRow: View {
     }
 }
 
+/// The same list, with the line that matched in place of the people.
+/// Folders, people and tags are ways to narrow it, not places to go.
+struct FoundList: View {
+    let open: (Meeting) -> Void
+
+    private var count: Int { Sample.found.flatMap(\.found).count }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            VStack(alignment: .leading, spacing: 9) {
+                PageHeader(title: "\(count) meetings")
+                HStack(spacing: 18) {
+                    NarrowMenu(title: "Any folder", choices: ["Northwind", "Hiring", "Investors"])
+                    NarrowMenu(title: "Anyone", choices: ["Ana", "Dana", "Leo", "Marcus", "Priya", "Tom"])
+                    NarrowMenu(title: "Any tag", choices: ["Pilot", "Launch"])
+                }
+            }
+            ForEach(Sample.found) { day in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(day.name)
+                        .font(Theme.docHeading)
+                        .padding(.bottom, 4)
+                    ForEach(day.found) { found in
+                        FoundRow(found: found) { open(found.meeting) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct NarrowMenu: View {
+    let title: String
+    let choices: [String]
+    @State private var chosen: String?
+
+    var body: some View {
+        Menu {
+            Button(title) { chosen = nil }
+            Divider()
+            ForEach(choices, id: \.self) { choice in
+                Button(choice) { chosen = choice }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(chosen ?? title)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .font(Face.small)
+            .foregroundStyle(chosen == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Theme.accent))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+}
+
+struct FoundRow: View {
+    let found: Found
+    let open: () -> Void
+    @State private var hovering = false
+
+    /// The line, with the word that matched in full ink.
+    private var line: AttributedString {
+        var line = AttributedString(found.line)
+        line.foregroundColor = .secondary
+        if let match = line.range(of: Sample.foundWord, options: .caseInsensitive) {
+            line[match].foregroundColor = .primary
+            line[match].font = Face.smallMedium
+        }
+        return line
+    }
+
+    var body: some View {
+        Button(action: open) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(found.meeting.time)
+                    .font(Face.small)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: Metrics.lead, alignment: .leading)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(found.meeting.title)
+                        .font(Face.readingMedium)
+                        .foregroundStyle(.primary)
+                    Text(line)
+                        .font(Face.small)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 9)
+            .padding(.horizontal, 12)
+            .background(hovering ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .padding(.horizontal, -12)
+    }
+}
+
 /// Every open step from every meeting, under the meeting it came from.
 struct TodoList: View {
     @Bindable var stage: Stage
@@ -243,6 +399,9 @@ struct MeetingPage: View {
         let meeting = stage.meeting
         let who = meeting.people.joined(separator: ", ")
         switch stage.phase {
+        case .ahead:
+            return ["Today, \(meeting.time)", meeting.startsIn, who.isEmpty ? nil : who]
+                .compactMap { $0 }.joined(separator: " · ")
         case .live: return who.isEmpty ? "Now" : "Now · \(who)"
         case .writing, .saved:
             return ["Today, \(meeting.time)", meeting.minutes.map { "\($0) min" }, who.isEmpty ? nil : who]
@@ -269,7 +428,7 @@ struct NotesBody: View {
         VStack(alignment: .leading, spacing: 26) {
             Jots(stage: stage)
             switch stage.phase {
-            case .live: EmptyView()
+            case .ahead, .live: EmptyView()
             case .writing: WritingLine()
             case .saved: WriteUp(stage: stage)
             }
@@ -282,6 +441,8 @@ struct Jots: View {
     @Bindable var stage: Stage
     @FocusState private var typing: Bool
 
+    private var prompt: String { stage.phase == .ahead ? Prompt.before : Prompt.during }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             ForEach(stage.meeting.jots, id: \.self) { jot in
@@ -290,11 +451,12 @@ struct Jots: View {
                     .lineSpacing(Theme.docLineSpacing)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if stage.isLive {
+            if stage.isTyping {
                 if stage.still {
-                    StillCaret(prompt: stage.meeting.jots.isEmpty)
+                    StillCaret(prompt: stage.meeting.jots.isEmpty ? prompt : " ")
                 } else {
-                    TextField(stage.meeting.jots.isEmpty ? Prompt.text : "", text: $stage.draft)
+                    TextField("Your notes", text: $stage.draft,
+                              prompt: Text(stage.meeting.jots.isEmpty ? prompt : "").foregroundStyle(.secondary))
                         .textFieldStyle(.plain)
                         .font(Face.reading)
                         .focused($typing)
@@ -307,18 +469,19 @@ struct Jots: View {
 }
 
 enum Prompt {
-    static let text = "Type what you want to remember. Seal writes the rest."
+    static let before = "Type what you want to bring up."
+    static let during = "Type what you want to remember. Seal writes the rest."
 }
 
 /// The cursor, for a photograph: a real one blinks.
 struct StillCaret: View {
-    let prompt: Bool
+    let prompt: String
 
     var body: some View {
-        Text(prompt ? Prompt.text : " ")
+        Text(prompt)
             .font(Face.reading)
             .lineSpacing(Theme.docLineSpacing)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.leading, 3)
             .overlay(alignment: .topLeading) {
@@ -473,6 +636,7 @@ struct AllowRow: View {
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
                     .controlSize(.large)
+                    .tint(Theme.accent)
             }
         }
         .padding(.vertical, 14)

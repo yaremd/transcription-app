@@ -183,7 +183,7 @@ struct SoonBar: View {
                     .foregroundStyle(.primary)
                 Text("Starts in 2 min")
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.inkAI)
             }
             NextButton(title: "Record", symbol: "circle.fill", action: action)
         }
@@ -365,10 +365,10 @@ struct SealBar: View {
                                close: { stage.answer = nil })
                 }
                 if stage.place == .page {
-                    if stage.isLive {
-                        LiveBar(stage: stage)
-                    } else {
-                        AskField(stage: stage)
+                    switch stage.phase {
+                    case .ahead: RecordButton(action: stage.record)
+                    case .live: LiveBar(stage: stage)
+                    case .writing, .saved: AskField(stage: stage)
                     }
                 } else if stage.isLive {
                     LiveElsewhereBar(stage: stage)

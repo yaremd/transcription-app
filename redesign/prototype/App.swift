@@ -13,8 +13,8 @@ import SwiftUI
 struct Shot {
     var name: String
     var size = CGSize(width: 880, height: 740)
-    /// With the "…" menu open: the system's own menu, not a drawing of one.
-    var menu = false
+    /// With a menu open: the system's own menu, not a drawing of one.
+    var menu: MenuCamera.Which?
     var set: @MainActor (Stage) -> Void
 
     @MainActor static let all: [Shot] = [
@@ -24,6 +24,15 @@ struct Shot {
             stage.days[0].meetings[0].startsIn = "in 2 min"
         },
         Shot(name: "todo") { $0.homeTab = .todo },
+        Shot(name: "search") { stage in
+            stage.searching = true
+            stage.find = Sample.foundWord
+        },
+        Shot(name: "ahead") { $0.open(Sample.review) },
+        Shot(name: "start") { stage in
+            stage.record()
+            stage.elapsed = 4
+        },
         Shot(name: "live") { stage in
             stage.place = .page
             stage.phase = .live
@@ -48,6 +57,19 @@ struct Shot {
             stage.place = .page
             stage.meeting = Sample.reviewDone
             stage.pageTab = .transcript
+        },
+        Shot(name: "doneask") { stage in
+            stage.place = .page
+            stage.meeting = Sample.reviewDone
+            stage.answer = Sample.reviewAnswer
+        },
+        Shot(name: "donemenu", menu: .more) { stage in
+            stage.place = .page
+            stage.meeting = Sample.reviewDone
+        },
+        Shot(name: "doneshare", menu: .share) { stage in
+            stage.place = .page
+            stage.meeting = Sample.reviewDone
         },
         Shot(name: "homeafter") { stage in
             stage.days[0].meetings[0] = Sample.reviewDone
@@ -74,7 +96,13 @@ struct Shot {
             stage.place = .page
             stage.answer = Sample.answer
         },
-        Shot(name: "menu", menu: true) { stage in stage.place = .page },
+        Shot(name: "menu", menu: .more) { stage in stage.place = .page },
+        Shot(name: "share", menu: .share) { stage in stage.place = .page },
+        Shot(name: "menulive", menu: .live) { stage in
+            stage.place = .page
+            stage.phase = .live
+            stage.meeting = Sample.review
+        },
         Shot(name: "firstrun") { stage in
             stage.place = .firstRun
             stage.microphoneOn = true
@@ -219,7 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard wrote >= 3 else { return }
             wrote = 0
             stage.finishWriting()
-        case .saved: break
+        case .ahead, .saved: break
         }
     }
 
@@ -248,8 +276,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         frontTries = 0
         window.makeFirstResponder(nil)
-        if job.shot.menu {
-            MenuCamera.photograph(window: window, dark: job.dark, out: job.out) { self.next() }
+        if let menu = job.shot.menu {
+            MenuCamera.photograph(menu, window: window, dark: job.dark, out: job.out) { self.next() }
             return
         }
         let camera = Process()

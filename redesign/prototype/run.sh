@@ -1,5 +1,5 @@
 #!/bin/bash
-# Opens the clickable version. D switches light and dark, Q quits.
+# Opens the clickable version. D switches light and dark, Cmd-Q quits.
 # Nothing is recorded: the conversation is invented and already written down.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
