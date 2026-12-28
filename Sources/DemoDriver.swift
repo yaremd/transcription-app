@@ -400,6 +400,8 @@ enum DemoDriver {
         case "scroll":
             let page = scrollView(in: window?.contentView)
             return "scroll: \(page?.contentView.bounds ?? .zero) of \(page?.documentView?.frame.height ?? 0)"
+        // The run's own clipboard: `NSPasteboard.seal` is never the Mac's here.
+        case "copied": return "copied: \(NSPasteboard.seal.string(forType: .string) ?? "nothing")"
         case "views":
             func dump(_ view: NSView, _ depth: Int) -> String {
                 String(repeating: " ", count: depth) + "\(type(of: view)) \(view.frame) \(view.toolTip ?? "")\n"
