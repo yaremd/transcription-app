@@ -54,30 +54,21 @@ enum ScreenTextReader {
     }
 
     /// The lines of text in reading order, each with where it sits.
+    ///
+    /// `perform` returns once the picture is read and throws if it couldn't be,
+    /// so there is nothing to wait for here. Don't give the request a completion
+    /// handler: Vision reports a failure to that as well, and answering it twice
+    /// stopped the whole app in the middle of a meeting.
     static func lines(in image: CGImage) async throws -> [ReadLine] {
-        try await withCheckedThrowingContinuation { continuation in
-            let request = VNRecognizeTextRequest { request, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                    return
-                }
-                let observations = (request.results as? [VNRecognizedTextObservation]) ?? []
-                let lines = observations.compactMap { observation -> ReadLine? in
-                    guard let best = observation.topCandidates(1).first else { return nil }
-                    return ReadLine(text: best.string, box: observation.boundingBox)
-                }
-                continuation.resume(returning: readingOrder(lines))
-            }
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = true
-            request.automaticallyDetectsLanguage = true
-            let handler = VNImageRequestHandler(cgImage: image, options: [:])
-            do {
-                try handler.perform([request])
-            } catch {
-                continuation.resume(throwing: error)
-            }
-        }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = true
+        request.automaticallyDetectsLanguage = true
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        return readingOrder((request.results ?? []).compactMap { observation in
+            guard let best = observation.topCandidates(1).first else { return nil }
+            return ReadLine(text: best.string, box: observation.boundingBox)
+        })
     }
 
     /// Top to bottom, and within a row left to right. Lines whose vertical
