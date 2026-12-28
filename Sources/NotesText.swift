@@ -555,6 +555,12 @@ final class NotesTextView: NSTextView {
     override func pasteAsPlainText(_ sender: Any?) { paste(sender) }
     override func pasteAsRichText(_ sender: Any?) { paste(sender) }
 
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event)
+        menu?.dropLayoutOrientation()
+        return menu
+    }
+
     /// More than one line is copied with its dots and numbers.
     override func copy(_ sender: Any?) {
         let selected = selectedRange()

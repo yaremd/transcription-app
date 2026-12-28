@@ -100,8 +100,10 @@ enum DemoDriver {
             guard numbers.count >= 4 else { return }
             mouse(.leftMouseDown, numbers[0], numbers[1])
             for part in stride(from: 0.2, through: 1, by: 0.2) {
+                await pause(0.05)
                 mouse(.leftMouseDragged, numbers[0] + (numbers[2] - numbers[0]) * part, numbers[1] + (numbers[3] - numbers[1]) * part)
             }
+            await pause(0.05)
             mouse(.leftMouseUp, numbers[2], numbers[3])
             await pause(0.35)
         case "hover":

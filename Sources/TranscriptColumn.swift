@@ -150,26 +150,30 @@ struct TranscriptColumn: View {
                             .offset(x: -22, y: 1)
                     }
                 }
-                .contextMenu { menu(item, at: moments.time(index)) }
+                .accessibilityActions {
+                    ForEach(actions(item, at: moments.time(index))) { Button($0.title, action: $0.run) }
+                }
                 .padding(.top, index == 0 ? 0 : item.frame != nil ? 12 : continues ? 8 : 16)
+                .overlay { RightClicks(actions: actions(item, at: moments.time(index))) }
                 .id(item.id)
             }
         }
     }
 
-    @ViewBuilder
-    private func menu(_ item: TranscriptItem, at moment: Date?) -> some View {
+    private func actions(_ item: TranscriptItem, at moment: Date?) -> [LineAction] {
+        var actions: [LineAction] = []
         if let addNote, let moment {
-            Button("Add a note here") { addNote(moment) }
-            Divider()
+            actions.append(LineAction(title: "Add a note here") { addNote(moment) })
         }
         if let url = item.frameURL {
-            Button("Open the picture") { NSWorkspace.shared.open(url) }
-            Button("Copy the text on it") { copyToPasteboard(item.text) }
-                .disabled(item.text.isEmpty)
+            actions.append(LineAction(title: "Open the picture") { NSWorkspace.shared.open(url) })
+            if !item.text.isEmpty {
+                actions.append(LineAction(title: "Copy the text on it") { copyToPasteboard(item.text) })
+            }
         } else {
-            Button("Copy this line") { copyToPasteboard("\(item.speaker): \(item.text)") }
+            actions.append(LineAction(title: "Copy this line") { copyToPasteboard("\(item.speaker): \(item.text)") })
         }
+        return actions
     }
 
     /// The strip the names are in: as wide as the longest one needs, within
@@ -178,6 +182,41 @@ struct TranscriptColumn: View {
         let font = NSFont.systemFont(ofSize: 13, weight: .medium)
         let widest = names.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
         return min(max(Theme.pageLead, widest.rounded(.up) + 16), 116)
+    }
+}
+
+/// The menu under the right button, for the whole of a row. Words that can be
+/// selected bring a menu of their own, with fonts and writing directions in
+/// it and nothing about the line. So this lies over them, takes the right
+/// clicks, and lets everything else through.
+private struct RightClicks: NSViewRepresentable {
+    let actions: [LineAction]
+
+    func makeNSView(context: Context) -> Catcher { Catcher() }
+    func updateNSView(_ view: Catcher, context: Context) { view.actions = actions }
+
+    final class Catcher: NSView {
+        var actions: [LineAction] = []
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent else { return nil }
+            let right = event.type == .rightMouseDown
+                || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+            return right ? super.hitTest(point) : nil
+        }
+
+        override func menu(for event: NSEvent) -> NSMenu? {
+            let menu = NSMenu()
+            // Words that are selected can still be copied by themselves.
+            if let holder = window?.firstResponder, holder.responds(to: #selector(NSText.copy(_:))) {
+                let copy = menu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "")
+                copy.target = holder
+                menu.update()   // asks it whether there is anything to copy
+                if copy.isEnabled { menu.addItem(.separator()) } else { menu.removeItem(copy) }
+            }
+            for action in actions { menu.addItem(action.item) }
+            return menu
+        }
     }
 }
 

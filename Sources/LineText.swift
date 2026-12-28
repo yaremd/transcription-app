@@ -84,6 +84,21 @@ struct LineAction: Identifiable {
     var destroys = false
     let run: () -> Void
     var id: String { title }
+
+    /// The same, for a menu that AppKit draws.
+    var item: NSMenuItem {
+        let runner = Runner(run: run)
+        let item = NSMenuItem(title: title, action: #selector(Runner.go), keyEquivalent: "")
+        item.target = runner
+        item.representedObject = runner   // a menu item doesn't keep its target
+        return item
+    }
+
+    private final class Runner: NSObject {
+        let run: () -> Void
+        init(run: @escaping () -> Void) { self.run = run }
+        @objc func go() { run() }
+    }
 }
 
 struct LineText: NSViewRepresentable {
@@ -462,24 +477,18 @@ final class LineTextView: NSTextView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu()
-        // A line of notes isn't set in columns.
-        menu.items.removeAll { $0.submenu?.items.contains { $0.action == #selector(changeLayoutOrientation(_:)) } == true }
+        menu.dropLayoutOrientation()
         guard !actions.isEmpty else { return menu }
         menu.insertItem(.separator(), at: 0)
-        for action in actions.reversed() {
-            let runner = Runner(run: action.run)
-            let item = NSMenuItem(title: action.title, action: #selector(Runner.go), keyEquivalent: "")
-            item.target = runner
-            item.representedObject = runner   // a menu item doesn't keep its target
-            menu.insertItem(item, at: 0)
-        }
+        for action in actions.reversed() { menu.insertItem(action.item, at: 0) }
         return menu
     }
+}
 
-    private final class Runner: NSObject {
-        let run: () -> Void
-        init(run: @escaping () -> Void) { self.run = run }
-        @objc func go() { run() }
+extension NSMenu {
+    /// Notes aren't set sideways, so a text view needn't offer it.
+    func dropLayoutOrientation() {
+        items.removeAll { $0.submenu?.items.contains { $0.action == #selector(NSTextView.changeLayoutOrientation(_:)) } == true }
     }
 }
 
