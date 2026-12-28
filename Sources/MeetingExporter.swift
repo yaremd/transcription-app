@@ -10,8 +10,9 @@ enum MeetingExporter {
         if let tags = m.tags, !tags.isEmpty {
             s += "Tags: \(tags.joined(separator: ", "))\n\n"
         }
-        if m.hasNotes {
-            s += "## Notes\n\n\(m.notes)\n\n"
+        let notes = m.notesToShare
+        if !notes.isEmpty {
+            s += "## Notes\n\n\(notes)\n\n"
         }
         s += "## Transcript\n\n"
         for line in m.lines {
@@ -20,9 +21,15 @@ enum MeetingExporter {
         return s
     }
 
-    static func copyMarkdown(_ m: Meeting) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(markdown(m), forType: .string)
+    /// Puts the notes on the pasteboard twice: with their headings and lists
+    /// for a mail, a document or a chat, and as Markdown for everything that
+    /// only takes text.
+    static func copyNotes(_ m: Meeting) {
+        let text = "# \(m.displayTitle)\n\n\(m.notesToShare)"
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString(NotesHTML.page(text), forType: .html)
+        board.setString(text, forType: .string)
     }
 
     static func exportMarkdown(_ m: Meeting) {
@@ -78,9 +85,15 @@ enum MeetingExporter {
         if let tags = m.tags, !tags.isEmpty {
             add("Tags: " + tags.joined(separator: ", "), size: 11, color: .darkGray, spacingAfter: 12)
         }
-        if m.hasNotes {
+        let notes = m.notesToShare
+        if !notes.isEmpty {
             add("Notes", size: 15, bold: true)
-            add(m.notes, size: 12, spacingAfter: 14)
+            for raw in notes.components(separatedBy: "\n") {
+                let line = NotesLine(raw)
+                guard !line.words.isEmpty else { continue }
+                add(line.printed, size: line.kind.isHeading ? 13 : 12, bold: line.kind.isHeading, spacingAfter: 5)
+            }
+            add("", size: 6)
         }
         add("Transcript", size: 15, bold: true)
         for line in m.lines {
@@ -95,5 +108,113 @@ enum MeetingExporter {
         return (base.isEmpty ? "Meeting" : base)
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
+    }
+}
+
+// MARK: - The notes, for someone else
+
+extension Meeting {
+    /// Everything on the Notes half of the page as one Markdown text: your
+    /// lines, what Seal wrote, and the next steps with whose they are.
+    var notesToShare: String {
+        let name = (UserDefaults.standard.string(forKey: "userName") ?? "").trimmingCharacters(in: .whitespaces)
+        return notesToShare(userName: name)
+    }
+
+    func notesToShare(userName: String) -> String {
+        let yours = yourLines.compactMap { block -> String? in
+            switch NoteMark.parse(block.text) {
+            case .plain(let words): return words.trimmingCharacters(in: .whitespaces)
+            case .bullet(let words): return words.isEmpty ? nil : "- " + words
+            case .highlight(let words): return words.isEmpty ? nil : "★ " + words
+            case .task, .flagged: return nil   // under the next steps; only Seal's own mark
+            }
+        }.filter { !$0.isEmpty }
+        let steps = HomeList.steps(of: self, userName: userName).map { step in
+            // "Yours" means nothing to whoever reads this.
+            let owner = step.owner ?? (userName.isEmpty ? nil : userName)
+            return "- [\(step.done ? "x" : " ")] " + (owner.map { "\($0): " } ?? "") + step.text
+        }
+        return [yours.joined(separator: "\n"), notes.trimmingCharacters(in: .whitespacesAndNewlines),
+                steps.isEmpty ? "" : "### Next steps\n" + steps.joined(separator: "\n")]
+            .filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+}
+
+extension NotesLine {
+    /// The line on paper: its dot, its number or its box, and its words.
+    var printed: String {
+        let words = Self.plain(words)
+        let indent = String(repeating: "    ", count: Self.depth(of: mark))
+        switch kind {
+        case .plain, .heading: return words
+        case .number: return indent + mark.trimmingCharacters(in: .whitespaces) + " " + words
+        case .dot:
+            for (typed, box) in [("[ ] ", "☐ "), ("[x] ", "☑ ")] where words.hasPrefix(typed) {
+                return indent + box + words.dropFirst(typed.count)
+            }
+            return indent + "•  " + words
+        }
+    }
+}
+
+/// The notes' few kinds of line as HTML, which is what mail, documents and
+/// chats read from the pasteboard.
+enum NotesHTML {
+    static func page(_ markdown: String) -> String { "<meta charset=\"utf-8\">" + body(markdown) }
+
+    static func body(_ markdown: String) -> String {
+        var out = ""
+        /// The lists that are open, the outermost first.
+        var open: [String] = []
+        func close(to depth: Int) { while open.count > depth { out += "</li></\(open.removeLast())>" } }
+        for raw in markdown.components(separatedBy: "\n") {
+            let line = NotesLine(raw)
+            guard !line.words.isEmpty else { continue }
+            let tag: String
+            switch line.kind {
+            case .heading(let level):
+                close(to: 0)
+                out += "<h\(min(level, 4))>\(inline(line.words))</h\(min(level, 4))>"
+                continue
+            case .plain:
+                close(to: 0)
+                out += "<p>\(inline(line.words))</p>"
+                continue
+            case .dot: tag = "ul"
+            case .number: tag = "ol"
+            }
+            let depth = min(NotesLine.depth(of: line.mark), open.count)
+            close(to: depth + 1)
+            if open.count == depth + 1, open[depth] == tag {
+                out += "</li>"
+            } else {
+                close(to: depth)
+                out += "<\(tag)>"
+                open.append(tag)
+            }
+            out += "<li>" + boxed(inline(line.words))
+        }
+        close(to: 0)
+        return out
+    }
+
+    private static func boxed(_ words: String) -> String {
+        if words.hasPrefix("[ ] ") { return "☐ " + words.dropFirst(4) }
+        return words.hasPrefix("[x] ") ? "☑ " + words.dropFirst(4) : words
+    }
+
+    private static func inline(_ words: String) -> String {
+        let styled = InlineMarkdown.styled(words)
+        return styled.runs.map { run in
+            let text = String(styled[run.range].characters)
+                .replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+            let intent = run.inlinePresentationIntent ?? []
+            let tags = [(intent.contains(.stronglyEmphasized), "b"), (intent.contains(.emphasized), "i"), (intent.contains(.code), "code")]
+                .filter(\.0).map(\.1)
+            return tags.reduce(text) { "<\($1)>\($0)</\($1)>" }
+        }.joined()
     }
 }

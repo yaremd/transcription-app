@@ -16,10 +16,10 @@ enum ComposerKey {
     }
 }
 
-/// Files beside a question come in three ways: the paperclip's file picker,
-/// a paste, or a drop. The text view takes pastes and drops on its own text
-/// (see `ComposerTextView`); these cover the picker and a drop anywhere else
-/// on the box around it.
+/// Files beside a question come in three ways: a drop, a paste, or "/file".
+/// The text view takes pastes and drops on its own text (see
+/// `ComposerTextView`); these cover the picker and a drop anywhere else on
+/// the bar around it.
 enum AskFiles {
     static func choose(_ onFiles: @escaping ([URL]) -> Void) {
         let panel = NSOpenPanel()
@@ -137,7 +137,8 @@ struct GrowingTextView: NSViewRepresentable {
     /// Escape, offered first to that list; true when it closed.
     var onCancel: () -> Bool = { false }
 
-    static let font = NSFont.systemFont(ofSize: 13)
+    /// The page's reading size: the question sits among its words.
+    static let font = NSFont.systemFont(ofSize: 15)
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -219,7 +220,8 @@ struct GrowingTextView: NSViewRepresentable {
             view.onCancel = { [weak self] in self?.parent.onCancel() ?? false }
             view.onFocusChange = { [weak self] in self?.parent.focused = $0 }
             view.onDragTargeted = { [weak self] in self?.parent.dragTargeted = $0 }
-            // The panel is 280–360 wide and the text rewraps with it.
+            // The bar is as wide as the page lets it be, and the text
+            // rewraps with it.
             observer = NotificationCenter.default.addObserver(
                 forName: NSView.frameDidChangeNotification, object: view, queue: .main
             ) { [weak self, weak view] _ in

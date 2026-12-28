@@ -14,6 +14,7 @@ struct LocalScribeApp: App {
     @StateObject private var pill: FloatingPillController
     @StateObject private var detector: MeetingDetector
     @StateObject private var entitlements: EntitlementService
+    @StateObject private var jobs: MeetingJobs
 
     /// Sparkle auto-updater: checks the appcast and installs signed updates.
     /// The policy delegate enforces the perpetual license's update window —
@@ -69,6 +70,8 @@ struct LocalScribeApp: App {
         _monitor = StateObject(wrappedValue: monitor)
         _pill = StateObject(wrappedValue: FloatingPillController(monitor: monitor))
         _entitlements = StateObject(wrappedValue: entitlements)
+        _jobs = StateObject(wrappedValue: MeetingJobs(store: store, settings: settings, vocabulary: vocabulary,
+                                                      entitlements: entitlements))
         _detector = StateObject(wrappedValue: MeetingDetector(monitor: monitor, settings: settings, openApp: {
             NSApp.activate(ignoringOtherApps: true)
             NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) }?.makeKeyAndOrderFront(nil)
@@ -82,12 +85,13 @@ struct LocalScribeApp: App {
                 .environmentObject(settings)
                 .environmentObject(vocabulary)
                 .environmentObject(entitlements)
+                .environmentObject(jobs)
                 // The single upgrade surface: opened by any locked control.
                 .sheet(item: $entitlements.upgradePrompt) { prompt in
                     UpgradeSheet(highlighted: prompt.feature)
                         .environmentObject(entitlements)
                 }
-                .frame(minWidth: 860, minHeight: 620)
+                .frame(minWidth: 560, minHeight: 480)
                 // Touching the controllers here guarantees SwiftUI actually
                 // creates them — an @StateObject that body never reads may never
                 // be realized, and then no pill / no meeting nudge would appear.
@@ -100,6 +104,8 @@ struct LocalScribeApp: App {
                     detector.activate()
                 }
         }
+        // One column with air on both sides, about the size of a page.
+        .defaultSize(width: 880, height: 740)
         .commands {
             NewMeetingCommands(monitor: monitor)
             HelpCommands()
@@ -131,10 +137,10 @@ struct LocalScribeApp: App {
     }
 }
 
-/// File → New Meeting (⌘N). The page's own New meeting is the sidebar's first
-/// row, and a sidebar can be hidden, so the shortcut belongs to the menu. It
-/// replaces File → New Window: Seal is one library in one window. With that
-/// window closed, it starts listening and opens it on the live meeting.
+/// File → New Meeting (⌘N): the green Record button, from whichever page is
+/// showing. It replaces File → New Window: Seal is one library in one window.
+/// With that window closed, it starts listening and opens it on the live
+/// meeting.
 struct NewMeetingCommands: Commands {
     let monitor: AudioMonitor
     @Environment(\.openWindow) private var openWindow

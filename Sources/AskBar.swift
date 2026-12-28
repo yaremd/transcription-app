@@ -3,17 +3,19 @@ import AppKit
 
 // MARK: - What the bar can do
 
-/// One thing the Ask bar can do instead of answering a question: rewrite the
-/// notes, find the action items, export a PDF. Each is reached by typing "/"
-/// and a word of it, or picked from the list the bar opens when it takes
-/// focus. The page that owns the bar supplies them, already gated.
+/// One thing the bar can do instead of answering a question: rewrite the
+/// notes, find the next steps, save a PDF. Each is reached by typing "/" and
+/// a word of it. Everything here is also in one of the page's two menus; the
+/// "/" is for hands that are already on the keyboard. The page that owns the
+/// bar supplies them, already gated.
 struct AskBarAction: Identifiable {
     enum Group: Int, CaseIterable {
-        case session, notes, meeting, transcript, share
+        case session, question, notes, meeting, transcript, share
 
         var title: String {
             switch self {
             case .session: return "This recording"
+            case .question: return "With your question"
             case .notes: return "Notes"
             case .meeting: return "Meeting"
             case .transcript: return "Transcript"
@@ -28,8 +30,6 @@ struct AskBarAction: Identifiable {
     let symbol: String
     let group: Group
     var enabled = true
-    /// Listed before anything is typed, so the common moves are one click away.
-    var featured = false
     /// Whether the row shows its "/word". Off for families reached through
     /// another word ("Rewrite as Sales call" lives under /as).
     var showsKeyword = true
@@ -80,8 +80,7 @@ enum AskBarMatch {
 // MARK: - Asking
 
 /// A question about one meeting: the thread grows in `AskStore` and the
-/// answer streams into it. Shared by the bar, where questions are typed, and
-/// the panel, whose starters ask with one click.
+/// answer streams into it.
 enum AskSession {
     @MainActor
     static func ask(_ question: String, attachments: [AskAttachment] = [], context: AskContext) {
@@ -140,50 +139,28 @@ enum AskSession {
         }
         store.threads[id] = thread
     }
-
-    /// One-click questions worth asking any meeting, for a box nobody has
-    /// typed in yet.
-    static func starters(live: Bool) -> [String] {
-        live
-            ? ["What did they just say?",
-               "Summarize the meeting so far",
-               "What has been decided so far?",
-               "What's still open?"]
-            : ["Summarize the key points",
-               "What was decided?",
-               "List the action items and owners",
-               "Give me a 3-sentence recap"]
-    }
 }
 
 // MARK: - The bar
 
-/// The one place to talk to Seal about a meeting, floating under the page:
-/// the transcript button, and a box that answers a question or, after a "/",
-/// runs an action. Focused, it lists a few questions and the common actions;
-/// answers stream into the companion's Ask tab beside the page. Files go
-/// beside a question by the paperclip, by paste, or by drop. The live page
-/// and the saved page share it, so it is learned once.
-struct AskBar: View {
+/// The bar under a meeting: one box to ask in, with whatever the page puts at
+/// its ends. While recording that is the clock and Stop; on a saved meeting
+/// it is the button that sends the question. The answer comes up right above
+/// it. A "/" lists what else the meeting can do, and a file dropped or
+/// pasted goes along with the question.
+struct AskBar<Leading: View, Trailing: View>: View {
     let context: AskContext
-    /// Whether there is anything to ask about yet. Actions work without it.
-    let hasTranscript: Bool
-    /// The transcript is showing beside the page: its button is lit.
-    let transcriptOpen: Bool
-    let toggleTranscript: () -> Void
+    let prompt: String
     let actions: [AskBarAction]
-    /// Brings the answer into view: the companion, on Ask.
-    let showAnswers: () -> Void
-    /// The question being written, shared by wherever the box is showing.
+    /// Puts an answer into the meeting's notes.
+    let addToNotes: (String) -> Void
+    /// The question being written. It belongs to the meeting, so it is still
+    /// there when the recording becomes the saved page.
     @ObservedObject var draft: AskDraft
-    /// What the page puts first in the bar: the live page's recording chip.
-    var leading: AnyView? = nil
-    /// Off at the foot of the Ask tab, where the Transcript tab sits right
-    /// above; ⇧⌘T still works.
-    var showsTranscriptButton = true
-    /// The box beside the answers: it takes the cursor when a question just
-    /// sent from the other one opened the conversation.
-    var takesFocusRequests = false
+    /// What stands at the bar's end instead of the button that sends.
+    var hasTrailing = true
+    @ViewBuilder let leading: () -> Leading
+    @ViewBuilder let trailing: () -> Trailing
 
     @EnvironmentObject private var entitlements: EntitlementService
     @ObservedObject private var store = AskStore.shared
@@ -198,14 +175,11 @@ struct AskBar: View {
         nonmutating set { draft.attachments = newValue }
     }
     @State private var note: String?
-    @State private var height: CGFloat = 17
+    @State private var height: CGFloat = 18
     @State private var focused = false
     @State private var dropTargeted = false
-    /// Follows focus, but lets go a moment late, so a click on the list
-    /// lands before the list goes.
-    @State private var listOpen = false
-    @State private var hoveringList = false
-    /// Escape put the list away; it stays away until the text changes.
+    /// Escape, or a click elsewhere, put the list away; it stays away until
+    /// the text changes.
     @State private var dismissed = false
     /// The row the arrows or the pointer chose, as an index into `rows`.
     @State private var chosen: Int?
@@ -215,61 +189,47 @@ struct AskBar: View {
     @State private var area: CGRect = .zero
     @State private var clickMonitor: Any?
 
-    private static let buttonSize: CGFloat = 30
-    private static let inset: CGFloat = 7
-    private static var radius: CGFloat { buttonSize / 2 + inset }
+    private static var inset: CGFloat { 7 }
+    private static var control: CGFloat { Theme.barHeight - 2 * inset }
+    private static var radius: CGFloat { Theme.barHeight / 2 }
 
     private var thread: [AskMessage] { store.threads[context.meetingID] ?? [] }
     private var busy: Bool { store.busy.contains(context.meetingID) }
-    private var asksAllowed: Bool { entitlements.allows(.askMeeting) }
 
     var body: some View {
-        // The list stacks above the bar rather than hanging off it: the bar
-        // sits at the bottom of its column, so the column grows upward.
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             if listVisible {
                 list
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 6)))
+            } else if store.showing.contains(context.meetingID), !thread.isEmpty {
+                AnswerCard(thread: thread, addToNotes: addToNotes) { store.showing.remove(context.meetingID) }
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 6)))
+            }
+            if let note {
+                BarNotice(text: note)
+                    .transition(.opacity)
             }
             bar
         }
-            .animation(.easeOut(duration: 0.15), value: listVisible)
-            .background {
-                GeometryReader { geo in
-                    Color.clear
-                        .onAppear { area = geo.frame(in: .global) }
-                        .onChange(of: geo.frame(in: .global)) { _, frame in area = frame }
-                }
+        .frame(maxWidth: Theme.barWidth)
+        .animation(.easeOut(duration: 0.15), value: listVisible)
+        .animation(.easeOut(duration: 0.15), value: store.showing)
+        .animation(.easeOut(duration: 0.15), value: note)
+        .background {
+            GeometryReader { geo in
+                Color.clear.onChange(of: geo.frame(in: .global), initial: true) { _, frame in area = frame }
             }
-            .onChange(of: focused || listVisible) { _, engaged in
-                engaged ? watchClicksOutside() : stopWatchingClicks()
-            }
-            .onDisappear { stopWatchingClicks() }
-            .onChange(of: draft.focusRequested, initial: true) { _, wanted in
-                guard wanted, takesFocusRequests else { return }
-                draft.focusRequested = false
-                // A beat, so a box that has just appeared has its text view.
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 80_000_000)
-                    focusPulse += 1
-                }
-            }
-            .background { shortcutKeys }
-            .onChange(of: focused) { _, now in
-                if now {
-                    listOpen = true
-                } else {
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 250_000_000)
-                        if !focused && !hoveringList { listOpen = false }
-                    }
-                }
-            }
-            .onChange(of: input) { _, _ in
-                dismissed = false
-                chosen = nil
-            }
-            .onAppear { demoIfRequested() }
+        }
+        .onChange(of: focused) { _, engaged in
+            engaged ? watchClicksOutside() : stopWatchingClicks()
+        }
+        .onDisappear { stopWatchingClicks() }
+        .background { shortcutKeys }
+        .onChange(of: input) { _, _ in
+            dismissed = false
+            chosen = nil
+        }
+        .onAppear { demoIfRequested() }
     }
 
     // MARK: Layout
@@ -284,124 +244,53 @@ struct AskBar: View {
                         }
                     }
                 }
-                .padding(.horizontal, 2)
-                .padding(.top, 2)
+                .padding(.horizontal, 9)
+                .padding(.top, 5)
             }
-            if let note {
-                Text(note)
-                    .font(Theme.meta)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 8)
-                    .transition(.opacity)
-            }
-            HStack(alignment: .bottom, spacing: 8) {
-                if let leading { leading }
-                if showsTranscriptButton { transcriptButton }
+            HStack(alignment: .bottom, spacing: 0) {
+                leading()
+                    .frame(height: Self.control)
                 GrowingTextView(text: $draft.text, height: $height, focused: $focused, dragTargeted: $dropTargeted,
-                                placeholder: placeholder, focusPulse: focusPulse, maxLines: 6,
+                                placeholder: prompt, focusPulse: focusPulse, maxLines: 6,
                                 onSend: submit, onFiles: attach,
                                 onImage: { attach(image: $0, name: "Pasted image") },
                                 onRecall: { thread.last(where: { $0.role == .user })?.text },
                                 onMove: move, onCancel: cancel)
                     .frame(maxWidth: .infinity)
                     .frame(height: height)
-                    // One line sits centred on the button; more grow upward.
-                    .padding(.vertical, max(0, (Self.buttonSize - height) / 2))
-                trailing
+                    // One line sits centred on the buttons; more grow upward.
+                    .padding(.vertical, max(0, (Self.control - height) / 2))
+                    .accessibilityLabel(prompt)
+                if busy {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: Self.control, height: Self.control)
+                        .accessibilityLabel("Answering")
+                } else if !hasTrailing || (!input.isEmpty && command == nil) {
+                    SendButton(ready: canSend, quiet: hasTrailing, action: submit)
+                        .padding(.leading, 10)
+                }
+                if hasTrailing {
+                    trailing()
+                        .frame(height: Self.control)
+                        .padding(.leading, 10)
+                }
             }
         }
         .padding(Self.inset)
         // A click anywhere on the bar that isn't a button puts the cursor in
         // the box, not just a click on the text itself.
-        .contentShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+        .contentShape(shape)
         .onTapGesture { focusPulse += 1 }
-        .floatingGlass(in: RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
-                .strokeBorder(ringColor, lineWidth: 1)
-        )
+        .floatingGlass(in: shape)
+        .overlay { shape.strokeBorder(dropTargeted ? Theme.accent : .clear, lineWidth: 1.5) }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { AskFiles.drop($0, onFiles: attach) }
-        .animation(.easeOut(duration: 0.12), value: focused)
         .animation(.easeOut(duration: 0.12), value: dropTargeted)
         .animation(.easeOut(duration: 0.12), value: height)
-        .animation(.easeOut(duration: 0.15), value: note)
+        .animation(.easeOut(duration: 0.12), value: input.isEmpty)
     }
 
-    private var ringColor: Color {
-        if dropTargeted { return Theme.accent }
-        if focused { return Theme.accent.opacity(0.45) }
-        // Glass alone barely shows on the panel's light ground; a hairline
-        // says "type here". The pre-26 surface draws its own.
-        if #available(macOS 26, *) { return Theme.border }
-        return .clear
-    }
-
-    private var placeholder: String {
-        guard hasTranscript && asksAllowed else { return "Type / for actions" }
-        return context.live ? "Ask about what's been said, or type /" : "Ask anything, or type / for actions"
-    }
-
-    private var transcriptButton: some View {
-        Button(action: toggleTranscript) {
-            Image(systemName: "waveform")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(transcriptOpen ? Theme.accent : Color.secondary)
-                .frame(width: Self.buttonSize, height: Self.buttonSize)
-                .background(Circle().fill(transcriptOpen ? Theme.accent.opacity(0.14) : Theme.hover))
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut("t", modifiers: [.command, .shift])
-        .help(transcriptOpen ? "Hide the transcript (⇧⌘T)" : "Show the transcript (⇧⌘T)")
-        .accessibilityLabel(transcriptOpen ? "Hide the transcript" : "Show the transcript")
-    }
-
-    private var trailing: some View {
-        HStack(spacing: 4) {
-            Menu {
-                Button("Attach a file…") { AskFiles.choose(attach) }
-                Button("What's on the screen", action: attachScreen)
-            } label: {
-                Image(systemName: "paperclip")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22, height: Self.buttonSize)
-                    .contentShape(Rectangle())
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            // A borderless menu draws its label in the tint; the accent is
-            // kept for the lit transcript button and the send arrow.
-            .tint(.secondary)
-            .fixedSize()
-            .help("Put a file beside your question, or paste one, or drop it on the bar. \(AskAttachmentReader.readableSummary)")
-
-            if busy {
-                ProgressView()
-                    .controlSize(.small)
-                    .frame(width: 26, height: Self.buttonSize)
-                    .help("Answering…")
-            } else if !input.isEmpty && command == nil {
-                Button(action: submit) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 21))
-                        .foregroundStyle(canSend ? Theme.accent : Color.secondary.opacity(0.4))
-                        .frame(width: 26, height: Self.buttonSize)
-                }
-                .buttonStyle(.plain)
-                .disabled(!canSend)
-                .help("Ask (Return)")
-            } else {
-                Text("⌘J")
-                    .font(Theme.meta)
-                    .foregroundStyle(.tertiary)
-                    .frame(height: Self.buttonSize)
-                    .padding(.horizontal, 4)
-                    .accessibilityHidden(true)
-            }
-        }
-    }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Self.radius, style: .circular) }
 
     /// ⌘J puts the cursor in the box from anywhere on the page; actions
     /// that carry a shortcut of their own answer to it while the bar shows.
@@ -409,10 +298,6 @@ struct AskBar: View {
         ZStack {
             Button("Ask") { focusPulse += 1 }
                 .keyboardShortcut("j", modifiers: .command)
-            if !showsTranscriptButton {
-                Button("Transcript", action: toggleTranscript)
-                    .keyboardShortcut("t", modifiers: [.command, .shift])
-            }
             ForEach(actions.filter { $0.shortcut != nil }) { action in
                 Button(action.title) { if action.enabled { action.perform() } }
                     .keyboardShortcut(action.shortcut!)
@@ -425,21 +310,9 @@ struct AskBar: View {
 
     // MARK: The list
 
-    private enum Row: Identifiable {
-        case question(String)
-        case action(AskBarAction)
-
-        var id: String {
-            switch self {
-            case .question(let text): return "q:" + text
-            case .action(let action): return "a:" + action.id
-            }
-        }
-    }
-
     private struct ListSection: Identifiable {
         let title: String
-        let rows: [Row]
+        let rows: [AskBarAction]
         var id: String { title }
     }
 
@@ -450,49 +323,45 @@ struct AskBar: View {
         return String(text.dropFirst())
     }
 
+    /// The page's own actions, and the two that belong to the box itself.
+    private var everything: [AskBarAction] {
+        actions + [
+            AskBarAction(id: "file", title: "Add a file…", symbol: "doc", group: .question,
+                         perform: { AskFiles.choose(attach) }),
+            AskBarAction(id: "screen", title: "Add what's on the screen", symbol: "camera.viewfinder", group: .question,
+                         perform: attachScreen),
+        ]
+    }
+
     private var sections: [ListSection] {
-        if let command {
-            if command.trimmingCharacters(in: .whitespaces).isEmpty {
-                // A bare "/": everything, by kind. A family's members wait
-                // behind the row that opens it ("Rewrite as…").
-                return AskBarAction.Group.allCases.compactMap { group in
-                    let rows = actions.filter { $0.group == group && $0.showsKeyword }.map(Row.action)
-                    return rows.isEmpty ? nil : ListSection(title: group.title, rows: rows)
-                }
+        guard let command else { return [] }
+        let actions = everything
+        if command.trimmingCharacters(in: .whitespaces).isEmpty {
+            // A bare "/": everything, by kind. A family's members wait behind
+            // the row that opens it ("Rewrite as…").
+            return AskBarAction.Group.allCases.compactMap { group in
+                let rows = actions.filter { $0.group == group && $0.showsKeyword }
+                return rows.isEmpty ? nil : ListSection(title: group.title, rows: rows)
             }
-            // Inside an open family ("/as "), only its members: "Export as PDF"
-            // matches the word too, and is not what anyone typing "/as" means.
-            // The row that opened the family is noise by then as well.
-            let typed = input.trimmingCharacters(in: .whitespaces).lowercased()
-            var found = AskBarMatch.filter(actions, query: command)
-            if let family = actions.compactMap({ $0.refine?.trimmingCharacters(in: .whitespaces).lowercased() })
-                .first(where: { typed.hasPrefix($0) }) {
-                let members = String(family.dropFirst()) + "-"
-                found = found.filter { $0.id.lowercased().hasPrefix(members) }
-            }
-            return found.isEmpty ? [] : [ListSection(title: "Actions", rows: found.map(Row.action))]
         }
-        guard input.isEmpty, attachments.isEmpty else { return [] }
-        var out: [ListSection] = []
-        if hasTranscript && asksAllowed && !busy {
-            out.append(ListSection(title: context.live ? "Ask about the meeting so far" : "Ask about this meeting",
-                                   rows: AskSession.starters(live: context.live).prefix(3).map(Row.question)))
+        // Inside an open family ("/as "), only its members: "Save as PDF"
+        // matches the word too, and is not what anyone typing "/as" means.
+        // The row that opened the family is noise by then as well.
+        let typed = input.trimmingCharacters(in: .whitespaces).lowercased()
+        var found = AskBarMatch.filter(actions, query: command)
+        if let family = actions.compactMap({ $0.refine?.trimmingCharacters(in: .whitespaces).lowercased() })
+            .first(where: { typed.hasPrefix($0) }) {
+            let members = String(family.dropFirst()) + "-"
+            found = found.filter { $0.id.lowercased().hasPrefix(members) }
         }
-        let featured = actions.filter(\.featured)
-        if !featured.isEmpty {
-            out.append(ListSection(title: out.isEmpty ? "Actions" : "Or do something with it",
-                                   rows: featured.map(Row.action)))
-        }
-        return out
+        return found.isEmpty ? [] : [ListSection(title: "Actions", rows: found)]
     }
 
-    private var rows: [Row] { sections.flatMap(\.rows) }
+    private var rows: [AskBarAction] { sections.flatMap(\.rows) }
 
-    private var listVisible: Bool {
-        (listOpen || hoveringList) && !dismissed && !sections.isEmpty
-    }
+    private var listVisible: Bool { !dismissed && !sections.isEmpty }
 
-    /// What Return runs: the row chosen, or — once a word follows "/" — the
+    /// What Return runs: the row chosen, or, once a word follows "/", the
     /// best match.
     private var highlighted: Int? {
         if let chosen, rows.indices.contains(chosen) { return chosen }
@@ -502,7 +371,7 @@ struct AskBar: View {
 
     private var list: some View {
         let all = rows
-        let estimated = CGFloat(all.count) * 28 + CGFloat(sections.count) * 25 + 12
+        let estimated = CGFloat(all.count) * 30 + CGFloat(sections.count) * 27 + 12
         return Group {
             if estimated > 360 {
                 ScrollViewReader { proxy in
@@ -517,11 +386,7 @@ struct AskBar: View {
                 listContent
             }
         }
-        .floatingGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous), frosted: true)
-        .onHover { inside in
-            hoveringList = inside
-            if !inside && !focused { listOpen = false }
-        }
+        .floatingGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), frosted: true)
     }
 
     private var listContent: some View {
@@ -530,88 +395,69 @@ struct AskBar: View {
                 Text(section.title)
                     .font(Theme.metaMedium)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.top, 7)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
                     .padding(.bottom, 3)
-                ForEach(section.rows) { row in
-                    rowView(row, index: rows.firstIndex { $0.id == row.id } ?? 0)
-                        .id(row.id)
+                ForEach(section.rows) { action in
+                    rowView(action, index: rows.firstIndex { $0.id == action.id } ?? 0)
+                        .id(action.id)
                 }
             }
         }
-        .padding(6)
+        .padding(8)
     }
 
-    private func rowView(_ row: Row, index: Int) -> some View {
-        let on = highlighted == index
-        let enabled: Bool
-        let symbol: String
-        let title: String
-        var trailing: String?
-        switch row {
-        case .question(let text):
-            enabled = true
-            symbol = "text.bubble"
-            title = text
-        case .action(let action):
-            enabled = action.enabled
-            symbol = action.symbol
-            title = action.title
-            trailing = action.hint ?? (action.showsKeyword && action.refine == nil ? "/" + action.id : nil)
-        }
-        return Button { run(row) } label: {
-            HStack(spacing: 9) {
-                Image(systemName: symbol)
-                    .font(.system(size: 12))
+    private func rowView(_ action: AskBarAction, index: Int) -> some View {
+        Button { run(action) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: action.symbol)
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
-                    .frame(width: 16)
-                Text(title)
+                    .frame(width: 18)
+                Text(action.title)
                     .font(Theme.body)
-                    .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.6))
+                    .foregroundStyle(action.enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                if let trailing {
-                    Text(trailing)
-                        .font(Theme.meta)
-                        .foregroundStyle(.tertiary)
-                } else if case .action(let action) = row, action.refine != nil {
+                if action.refine != nil {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.tertiary)
+                } else if let hint = action.hint ?? (action.showsKeyword ? "/" + action.id : nil) {
+                    Text(hint)
+                        .font(Theme.meta)
+                        .foregroundStyle(.tertiary)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(on ? Theme.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(highlighted == index ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!enabled)
+        .disabled(!action.enabled)
         .onHover { if $0 { chosen = index } }
     }
 
     // MARK: Keys
 
     private func move(_ delta: Int) -> Bool {
-        guard listVisible, !rows.isEmpty else { return false }
+        guard listVisible, !rows.isEmpty else { return false }   // ↑ in an empty box recalls the last question
         if delta > 0 {
             chosen = min((highlighted ?? -1) + 1, rows.count - 1)
-            return true
-        }
-        guard let current = highlighted else { return false }   // ↑ in a quiet box recalls the last question
-        if current > 0 {
+        } else if let current = highlighted, current > 0 {
             chosen = current - 1
-        } else if command == nil {
-            chosen = nil
         }
         return true
     }
 
-    /// Escape puts the list away; a second one leaves the box, the way it
-    /// leaves any field, instead of opening the text view's completions.
+    /// Escape puts away the list, then the answer; after that it leaves the
+    /// box, the way it leaves any field.
     private func cancel() -> Bool {
         if listVisible {
             dismissed = true
+        } else if store.showing.contains(context.meetingID) {
+            store.showing.remove(context.meetingID)
         } else {
             NSApp.keyWindow?.makeFirstResponder(nil)
         }
@@ -628,32 +474,24 @@ struct AskBar: View {
         send()
     }
 
-    private func run(_ row: Row) {
-        switch row {
-        case .question(let question):
-            input = ""
-            ask(question, files: [])
-        case .action(let action):
-            guard action.enabled else { return }
-            if let refine = action.refine {
-                input = refine
-                return
-            }
-            input = ""
-            listOpen = false
-            hoveringList = false
-            NSApp.keyWindow?.makeFirstResponder(nil)
-            action.perform()
+    private func run(_ action: AskBarAction) {
+        guard action.enabled else { return }
+        if let refine = action.refine {
+            input = refine
+            return
         }
+        input = ""
+        if action.group != .question { NSApp.keyWindow?.makeFirstResponder(nil) }
+        action.perform()
     }
 
     // MARK: Clicks outside
 
     /// A click anywhere else puts the list away and takes the cursor out of
-    /// the box. Clicking the notes or the sidebar doesn't move AppKit's focus
-    /// (plain text and backgrounds don't take it), so without this the list
-    /// stayed open over the page until Escape. The click itself goes on to
-    /// whatever it landed on; if that was another field, it keeps the cursor.
+    /// the box. Clicking a page of text doesn't move AppKit's focus, so
+    /// without this the list stayed open over the page until Escape. The
+    /// click itself goes on to whatever it landed on; if that was another
+    /// field, it keeps the cursor.
     private func watchClicksOutside() {
         guard clickMonitor == nil else { return }
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { event in
@@ -662,12 +500,9 @@ struct AskBar: View {
             let point = CGPoint(x: location.x, y: content.bounds.height - location.y)
             guard !area.contains(point) else { return event }
             DispatchQueue.main.async {
-                listOpen = false
-                hoveringList = false
+                dismissed = true
                 chosen = nil
-                if window.firstResponder is ComposerTextView {
-                    window.makeFirstResponder(nil)
-                }
+                if window.firstResponder is ComposerTextView { window.makeFirstResponder(nil) }
             }
             return event
         }
@@ -682,11 +517,16 @@ struct AskBar: View {
 
     private var canSend: Bool {
         !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && command == nil
-            && !busy && hasTranscript && !attachments.contains(where: \.isReading)
+            && !busy && !attachments.contains(where: \.isReading)
     }
 
     private func send() {
         guard canSend else { return }
+        guard entitlements.allows(.askMeeting) else { return entitlements.requestUpgrade(for: .askMeeting) }
+        guard !context.lines().isEmpty else {
+            say(context.live ? "Nothing has been said yet." : "There is no transcript here to answer from.")
+            return
+        }
         let question = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let files = attachments.filter { $0.text != nil }
         input = ""
@@ -695,9 +535,8 @@ struct AskBar: View {
     }
 
     private func ask(_ question: String, files: [AskAttachment]) {
-        guard asksAllowed else { return entitlements.requestUpgrade(for: .askMeeting) }
         AskSession.ask(question, attachments: files, context: context)
-        showAnswers()
+        store.showing.insert(context.meetingID)
     }
 
     // MARK: Attachments
@@ -754,7 +593,7 @@ struct AskBar: View {
             return
         }
         guard ScreenSnapper.hasPermission || ScreenSnapper.requestPermission() else {
-            say("Allow screen capture for Seal in System Settings → Privacy & Security, then try again.")
+            say("Allow Seal to record the screen in System Settings, Privacy & Security, then try again.")
             NSWorkspace.shared.open(ScreenSnapper.settingsURL)
             return
         }
@@ -799,7 +638,7 @@ struct AskBar: View {
     /// Screenshot hooks (debug builds, isolated demo runs only): a draft in
     /// `SEAL_DEMO_ASK_DRAFT` and files in `SEAL_DEMO_ASK_ATTACH` (paths,
     /// colon-separated) fill the box without sending; `SEAL_DEMO_ASK_FOCUS=1`
-    /// puts the cursor in it so its list shows; the question in
+    /// puts the cursor in it; the question in
     /// `SEAL_DEMO_ASK` is asked as soon as there is a transcript and every
     /// attached file is read, so the streaming answer can be seen and measured.
     private func demoIfRequested() {
@@ -827,5 +666,155 @@ struct AskBar: View {
             ask(question, files: files)
         }
         #endif
+    }
+}
+
+extension AskBar where Trailing == EmptyView {
+    /// The bar of a saved meeting: the box, and the button that sends.
+    init(context: AskContext, prompt: String, actions: [AskBarAction], addToNotes: @escaping (String) -> Void,
+         draft: AskDraft, @ViewBuilder leading: @escaping () -> Leading) {
+        self.init(context: context, prompt: prompt, actions: actions, addToNotes: addToNotes, draft: draft,
+                  hasTrailing: false, leading: leading, trailing: { EmptyView() })
+    }
+}
+
+/// Sends the question. On a saved meeting it is the bar's one button, green
+/// once there is something to send; beside Stop, which is the green one
+/// there, it stays quiet.
+private struct SendButton: View {
+    let ready: Bool
+    let quiet: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let green = ready && !quiet
+        Button(action: action) {
+            Image(systemName: "arrow.up")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(green ? AnyShapeStyle(Theme.onAccent) : ready ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
+                .frame(width: Theme.barHeight - 14, height: Theme.barHeight - 14)
+                .background(green ? Theme.accent : Theme.hover, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressDip())
+        .disabled(!ready)
+        .help("Ask (Return)")
+        .accessibilityLabel("Ask")
+    }
+}
+
+// MARK: - The answer
+
+/// The answer, resting on the bar it was asked in: the last question and what
+/// came back, with the ones before it a click away. It comes from the
+/// transcript on this Mac, and nothing of it is kept unless you add it to
+/// the notes.
+struct AnswerCard: View {
+    let thread: [AskMessage]
+    let addToNotes: (String) -> Void
+    let close: () -> Void
+    @State private var showsEarlier = false
+    @State private var added = false
+    @State private var copied = false
+
+    /// The most of the page the card may cover before it scrolls.
+    private static let tallest: CGFloat = 320
+
+    private var answer: AskMessage? { thread.last { $0.role == .assistant } }
+    private var question: AskMessage? { thread.last { $0.role == .user } }
+    private var earlier: [AskMessage] { Array(thread.dropLast(2)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(question?.text ?? "")
+                    .font(Theme.docBodyMedium)
+                    .foregroundStyle(.primary)
+                    .lineLimit(3)
+                Spacer(minLength: 16)
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Close")
+                .accessibilityLabel("Close the answer")
+            }
+            // As tall as the answer, until that is too tall for the page.
+            ViewThatFits(in: .vertical) {
+                words
+                ScrollView { words }
+                    .defaultScrollAnchor(showsEarlier ? .bottom : answer?.streaming == true ? .bottom : .top)
+            }
+            .frame(maxHeight: Self.tallest)
+            if let answer, !answer.streaming {
+                HStack(spacing: 18) {
+                    Button(added ? "Added" : "Add to notes") {
+                        addToNotes(answer.text)
+                        flash($added)
+                    }
+                    .disabled(added)
+                    Button(copied ? "Copied" : "Copy") {
+                        copyToPasteboard(answer.text)
+                        flash($copied)
+                    }
+                    if !earlier.isEmpty {
+                        Spacer()
+                        Button(showsEarlier ? "Hide earlier" : "Earlier questions") { showsEarlier.toggle() }
+                            .buttonStyle(.quietWord)
+                    }
+                }
+                .buttonStyle(.word)
+                .padding(.top, 2)
+                .padding(.trailing, 7)
+            }
+        }
+        .padding(.leading, 21)
+        .padding(.trailing, 14)
+        .padding(.top, 14)
+        .padding(.bottom, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .floatingGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), frosted: true)
+        .onChange(of: question?.id) { _, _ in showsEarlier = false }
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if showsEarlier {
+                ForEach(earlier) { message in
+                    if message.role == .user {
+                        Text(message.text)
+                            .font(Theme.docBodyMedium)
+                            .foregroundStyle(.primary)
+                    } else {
+                        SealText(text: message.text)
+                    }
+                }
+                Text(question?.text ?? "")
+                    .font(Theme.docBodyMedium)
+                    .foregroundStyle(.primary)
+            }
+            if let answer {
+                if answer.streaming, answer.text.isEmpty {
+                    ProgressLine(text: "Looking through the transcript")
+                } else {
+                    SealText(text: answer.text)
+                }
+            }
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, 7)
+    }
+
+    private func flash(_ flag: Binding<Bool>) {
+        flag.wrappedValue = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            flag.wrappedValue = false
+        }
     }
 }

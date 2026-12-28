@@ -6,11 +6,16 @@ import EventKit
 struct CalendarEventContext: Equatable {
     var title: String
     var attendees: [String]
+    /// The event itself, so what was written ahead of it finds its way in
+    /// (see `AheadNotes`).
+    var id: String = ""
 }
 
-/// Opt-in, read-only calendar context. Consulted exactly once, at the moment
-/// a recording starts; access is requested from the Settings toggle, never
-/// mid-recording. Like everything else, what it reads never leaves the Mac.
+/// Opt-in, read-only calendar context. Consulted when a recording starts, and
+/// for the home page's list of what is still ahead today (`UpcomingMeetings`);
+/// access is requested from the Settings toggle or the home page's own offer,
+/// never mid-recording. Like everything else, what it reads never leaves the
+/// Mac.
 enum CalendarContext {
 
     static var hasAccess: Bool {
@@ -30,17 +35,23 @@ enum CalendarContext {
         let store = EKEventStore()
         // A meeting can already be hours old when the user starts recording
         // late, so look back generously and only a little forward.
-        let predicate = store.predicateForEvents(withStart: now.addingTimeInterval(-4 * 3600),
-                                                 end: now.addingTimeInterval(600),
-                                                 calendars: nil)
-        let candidates = store.events(matching: predicate).map { event in
-            Candidate(title: event.title ?? "",
-                      start: event.startDate ?? now,
-                      end: event.endDate ?? now,
-                      isAllDay: event.isAllDay,
-                      attendees: (event.attendees ?? []).compactMap(\.name))
+        return pick(from: candidates(in: store, from: now.addingTimeInterval(-4 * 3600), to: now.addingTimeInterval(600)),
+                    at: now)
+    }
+
+    static func candidates(in store: EKEventStore, from start: Date, to end: Date) -> [Candidate] {
+        store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: nil)).map { event in
+            let from = event.startDate ?? start
+            return Candidate(title: event.title ?? "",
+                             start: from,
+                             end: event.endDate ?? from,
+                             isAllDay: event.isAllDay,
+                             attendees: (event.attendees ?? []).filter { !$0.isCurrentUser }.compactMap(\.name),
+                             // Every time of a repeating event has the same
+                             // identifier; its start tells them apart.
+                             id: "\(event.calendarItemIdentifier)@\(Int(from.timeIntervalSince1970))",
+                             declined: (event.attendees ?? []).contains { $0.isCurrentUser && $0.participantStatus == .declined })
         }
-        return pick(from: candidates, at: now)
     }
 
     // MARK: - The choice, pure and testable
@@ -51,6 +62,9 @@ enum CalendarContext {
         var end: Date
         var isAllDay: Bool
         var attendees: [String]
+        var id: String = ""
+        /// You said no to it, so it isn't yours to record.
+        var declined = false
     }
 
     /// Which event a recording started at `now` belongs to:
@@ -74,11 +88,17 @@ enum CalendarContext {
             .filter { $0.start > now && $0.start.timeIntervalSince(now) <= 600 }
             .min { $0.start < $1.start }
         guard let event = covering ?? upcoming else { return nil }
+        return CalendarEventContext(title: event.title.trimmingCharacters(in: .whitespaces),
+                                    attendees: tidy(event.attendees), id: event.id)
+    }
+
+    /// The invite list without blanks or repeats, and short enough to be a
+    /// line of context rather than a page of it.
+    static func tidy(_ attendees: [String]) -> [String] {
         var seen = Set<String>()
-        let attendees = event.attendees
+        return Array(attendees
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
-        return CalendarEventContext(title: event.title.trimmingCharacters(in: .whitespaces),
-                                    attendees: Array(attendees.prefix(12)))
+            .prefix(12))
     }
 }

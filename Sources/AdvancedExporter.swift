@@ -57,25 +57,18 @@ enum AdvancedExporter {
             paragraphs.append(paragraph([run("Tags: " + tags.joined(separator: ", "),
                                              halfPointSize: 20, gray: true)]))
         }
-        if m.hasNotes {
+        let notes = m.notesToShare
+        if !notes.isEmpty {
             paragraphs.append(paragraph([]))
             paragraphs.append(paragraph([run("Notes", bold: true, halfPointSize: 30)]))
-            for raw in m.notes.components(separatedBy: .newlines) {
-                let line = raw.trimmingCharacters(in: .whitespaces)
-                if line.isEmpty { paragraphs.append(paragraph([])); continue }
-                if line.hasPrefix("#") {
-                    let text = line.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces)
-                    paragraphs.append(paragraph([run(text, bold: true, halfPointSize: 26)]))
+            for raw in notes.components(separatedBy: .newlines) {
+                let line = NotesLine(raw)
+                if line.words.isEmpty {
+                    paragraphs.append(paragraph([]))
+                } else if line.kind.isHeading {
+                    paragraphs.append(paragraph([run(NotesLine.plain(line.words), bold: true, halfPointSize: 26)]))
                 } else {
-                    var text = line
-                    var bullet = false
-                    while let first = text.first, "-*•".contains(first) {
-                        bullet = true
-                        text.removeFirst()
-                        text = text.trimmingCharacters(in: .whitespaces)
-                    }
-                    text = text.replacingOccurrences(of: "**", with: "")
-                    paragraphs.append(paragraph([run((bullet ? "•  " : "") + text, halfPointSize: 22)]))
+                    paragraphs.append(paragraph([run(line.printed, halfPointSize: 22)]))
                 }
             }
         }

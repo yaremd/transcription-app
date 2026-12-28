@@ -150,6 +150,11 @@ final class AudioLevels: ObservableObject {
     @Published var system: Float = 0
 }
 
+/// The note being typed on the live page, before Return enters it.
+final class LiveDraft: ObservableObject {
+    @Published var text = ""
+}
+
 /// Coordinates capture + on-device transcription for both the mic ("You") and
 /// system audio ("Others"), plus local-LLM notes generation. Publishes
 /// everything the UI needs. All @Published mutations happen on the main thread.
@@ -254,8 +259,32 @@ final class AudioMonitor: ObservableObject {
     func addHighlight() {
         guard isRunning else { return }
         noteBlocks.append(NoteBlock(text: "★", at: Date()))
-        showNotice("Moment starred — the notes will cover it.", for: 4)
+        showNotice("Starred. The notes will cover this moment.", for: 4)
     }
+
+    /// The line being typed on the live page and not entered yet. It lives
+    /// here so that Stop keeps it, from whichever window, menu or call-ended
+    /// signal the Stop comes, and in an object of its own so that a key press
+    /// redraws one field and not everything that watches the recording.
+    let draft = LiveDraft()
+
+    /// Enters the line being typed, as Return would.
+    func commitDraft() {
+        let text = draft.text
+        draft.text = ""
+        addNoteBlock(text)
+    }
+
+    /// What the running session is called for now: the name typed on its
+    /// page, else the calendar's.
+    var sessionTitle: String {
+        let typed = liveTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty { return typed }
+        return sessionEvent?.title ?? Self.untitled
+    }
+
+    /// A meeting nobody has named yet, while it is still running.
+    static let untitled = "New meeting"
 
     func deleteNoteBlock(_ id: UUID) {
         noteBlocks.removeAll { $0.id == id }
@@ -301,8 +330,9 @@ final class AudioMonitor: ObservableObject {
     /// to the saved page after Stop.
     private(set) var currentMeetingID = UUID()
     /// The calendar event the running session belongs to, when calendar
-    /// context is on — applied at save time (YAR-36).
-    private var sessionCalendarContext: CalendarEventContext?
+    /// context is on: its title and guests on the live page, and applied at
+    /// save time (YAR-36).
+    @Published private(set) var sessionEvent: CalendarEventContext?
     private var discarding = false
     private var titlingMeetingID: UUID?   // meeting with an auto-title request in flight
 
@@ -485,7 +515,11 @@ final class AudioMonitor: ObservableObject {
 
     func toggle() { isRunning ? stop() : start() }
 
-    func start() {
+    /// Starts listening. With an event (Record on a meeting the calendar
+    /// knows), the recording is that meeting from its first second; without
+    /// one, the calendar is asked what is on right now. Either way, what was
+    /// written ahead of the meeting is the top of its notes.
+    func start(for event: CalendarEventContext? = nil) {
         #if DEBUG
         // A demo run is a window put up for a screenshot, and whoever is at
         // the Mac may click it or type into it while it is up. On 2026-10-14
@@ -493,7 +527,11 @@ final class AudioMonitor: ObservableObject {
         // a scratch container. Demo runs never capture; the scripted session
         // (`beginDemoSession`) shows the live page without a microphone.
         if DemoMode.isActive, ProcessInfo.processInfo.environment["SEAL_DEMO_ALLOW_CAPTURE"] != "1" {
-            showNotice("Demo run: recording is off.", for: 4)
+            if ProcessInfo.processInfo.environment["SEAL_DEMO_SCRIPT"] == "1" {
+                beginDemoSession(for: event)
+            } else {
+                showNotice("Demo run: recording is off.", for: 4)
+            }
             return
         }
         #endif
@@ -523,15 +561,15 @@ final class AudioMonitor: ObservableObject {
         // off the main thread — a Start must never wait on EventKit. The
         // result names the session at save time; access was granted (or not)
         // back in Settings, never prompted here.
-        sessionCalendarContext = nil
-        if settings.calendarContextEnabled, EntitlementService.shared?.allows(.calendarContext) == true {
+        begin(for: event)
+        if event == nil, settings.calendarContextEnabled, EntitlementService.shared?.allows(.calendarContext) == true {
             let startedAt = sessionStart
             let startedID = currentMeetingID
             Task.detached { [weak self] in
                 let context = CalendarContext.currentEvent(at: startedAt)
                 await MainActor.run { [weak self] in
                     guard let self, self.currentMeetingID == startedID else { return }
-                    self.sessionCalendarContext = context
+                    self.begin(for: context)
                     if let context {
                         self.diagnosticsLog?.write("calendar: \"\(context.title)\", \(context.attendees.count) attendee(s)")
                     }
@@ -669,7 +707,27 @@ final class AudioMonitor: ObservableObject {
                               : "Recording from \(settings.preferredMicName).")
     }
 
+    /// Makes the session a calendar event's, and puts what was written ahead
+    /// of that meeting at the top of its notes.
+    private func begin(for event: CalendarEventContext?) {
+        sessionEvent = event
+        guard let event, !event.id.isEmpty else { return }
+        let at = sessionStart
+        let written = MainActor.assumeIsolated { AheadNotes.shared.take(event.id) }
+        noteBlocks.insert(contentsOf: written.map { NoteBlock(text: NoteMark.normalized($0), at: at) }, at: 0)
+    }
+
+    /// Whether the session has anything a person would miss: something said,
+    /// or something typed. Seal's own stars alone are not.
+    private var isWorthKeeping: Bool {
+        !transcript.isEmpty || noteBlocks.contains { block in
+            if case .flagged = NoteMark.parse(block.text) { return false }
+            return !block.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
     func stop() {
+        commitDraft()
         #if DEBUG
         if isDemoSession { endDemoSession(); return }
         #endif
@@ -679,12 +737,23 @@ final class AudioMonitor: ObservableObject {
         // The meeting is saved: the checkpoint that stood in for it can go.
         // If the save failed it stays, and the next launch recovers from it.
         if persistCurrentSession() { store.removeCheckpoint(for: currentMeetingID) }
-        // A session with no speech saves nothing — its captures go with it.
-        if transcript.isEmpty { store.deleteFrames(for: currentMeetingID) }
-        statusMessage = transcript.isEmpty ? "Stopped." : "Saved to your library."
+        // A session with nothing said and nothing typed saves nothing — its
+        // captures go with it.
+        if !isWorthKeeping { store.deleteFrames(for: currentMeetingID) }
+        statusMessage = isWorthKeeping ? "Saved to your library." : "Stopped."
         autoTitleCurrentSession()
         identifySpeakersAfterStop()
-        if !transcript.isEmpty { finishedMeetingID = currentMeetingID }
+        finish()
+    }
+
+    /// Hands a saved session to the window, or says why there is nothing to
+    /// open.
+    private func finish() {
+        if isWorthKeeping {
+            finishedMeetingID = currentMeetingID
+        } else {
+            showNotice("Nothing was said, so there was nothing to save.")
+        }
     }
 
     /// After Stop: tell the far side's voices apart in the saved system audio
@@ -723,6 +792,7 @@ final class AudioMonitor: ObservableObject {
     /// notes results into the stored meeting instead of the cleared screen.
     func resetFinishedSession() {
         guard !isRunning else { return }
+        draft.text = ""
         guard !transcript.isEmpty || !noteBlocks.isEmpty || !notes.isEmpty || !liveLines.isEmpty else { return }
         currentMeetingID = UUID()
         titlingMeetingID = nil
@@ -812,6 +882,7 @@ final class AudioMonitor: ObservableObject {
         liveLines = [:]
         notes = ""
         noteBlocks = []
+        draft.text = ""
         frames = []
         statusMessage = "Discarded."
     }
@@ -939,11 +1010,11 @@ final class AudioMonitor: ObservableObject {
             return
         }
         guard isRunning else {
-            showNotice("Start a recording first — a screen capture is filed at a moment of the meeting.", for: 5)
+            showNotice("Start recording first. A picture of the screen is kept at its moment of the meeting.", for: 5)
             return
         }
         guard ScreenSnapper.hasPermission || ScreenSnapper.requestPermission() else {
-            showNotice("Allow screen capture for Seal in System Settings → Privacy & Security, then try again.", for: 12)
+            showNotice("Allow Seal to record the screen in System Settings, Privacy & Security, then try again.", for: 12)
             NSWorkspace.shared.open(ScreenSnapper.settingsURL)
             return
         }
@@ -955,7 +1026,7 @@ final class AudioMonitor: ObservableObject {
                 await self?.file(snapshot.image, sourceApp: snapshot.sourceApp, at: at, meetingID: meetingID)
             } catch {
                 await MainActor.run {
-                    self?.showNotice("Couldn't capture the screen: \(error.localizedDescription)", for: 8)
+                    self?.showNotice("The screen couldn't be saved. \(error.localizedDescription)", for: 8)
                 }
             }
         }
@@ -1004,7 +1075,7 @@ final class AudioMonitor: ObservableObject {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try ScreenTextReader.writeJPEG(image, to: directory.appendingPathComponent(fileName))
         } catch {
-            await MainActor.run { showNotice("Couldn't keep the screen capture: \(error.localizedDescription)", for: 8) }
+            await MainActor.run { showNotice("The picture of the screen couldn't be saved. \(error.localizedDescription)", for: 8) }
             return
         }
         let frame = ScreenFrame(at: at, text: text, sourceApp: sourceApp, fileName: fileName,
@@ -1018,14 +1089,12 @@ final class AudioMonitor: ObservableObject {
             diagnosticsLog?.write("screen: \(caught ? "caught" : "captured") \(sourceApp ?? "display"), \(text.count) chars in \(lines) lines")
             if caught, !settings.slideCatchIntroduced {
                 settings.slideCatchIntroduced = true
-                showNotice("Seal caught a shared slide on its own and read it into the meeting. "
-                           + "Settings → Recording turns this off.", for: 12)
+                showNotice("Seal kept a slide that was shared. You can turn this off in Settings, Recording.", for: 12)
             } else if caught {
-                showNotice("Slide caught — \(lines) line\(lines == 1 ? "" : "s") read into the meeting.", for: 4)
+                showNotice("Kept the slide that was shared.", for: 4)
             } else {
-                showNotice(text.isEmpty
-                           ? "Screen captured — nothing readable was on it, but the picture is kept."
-                           : "Screen captured — \(lines) line\(lines == 1 ? "" : "s") of text read into the meeting.", for: 5)
+                showNotice(text.isEmpty ? "Saved the screen. There was no text on it to read."
+                                        : "Saved the screen, and read the text on it.", for: 5)
             }
         }
         // A slide snapped by hand isn't caught again.
@@ -1055,7 +1124,7 @@ final class AudioMonitor: ObservableObject {
     /// measured from a session without a microphone or a call. Stop saves
     /// it like any other; it lands in whatever store the app is using, so
     /// pair it with `SEAL_DEMO_CONTAINER`. Compiled out of release builds.
-    func beginDemoSession() {
+    func beginDemoSession(for event: CalendarEventContext? = nil) {
         guard !isRunning else { return }
         errorMessage = nil
         clearNotice()
@@ -1072,6 +1141,7 @@ final class AudioMonitor: ObservableObject {
         sessionEnd = sessionStart
         recordingStart = sessionStart
         currentMeetingID = UUID()
+        begin(for: event)
         isRunning = true
         statusMessage = "Listening…"
         // The scripted session is kept on disk like a real one, so what a
@@ -1125,8 +1195,8 @@ final class AudioMonitor: ObservableObject {
         teardownCapture(flush: true)
         sessionEnd = Date()
         if persistCurrentSession() { store.removeCheckpoint(for: currentMeetingID) }
-        statusMessage = transcript.isEmpty ? "Stopped." : "Saved to your library."
-        if !transcript.isEmpty { finishedMeetingID = currentMeetingID }
+        statusMessage = isWorthKeeping ? "Saved to your library." : "Stopped."
+        finish()
     }
     #endif
 
@@ -1191,10 +1261,11 @@ final class AudioMonitor: ObservableObject {
     }
 
     /// The session as a Meeting: what Stop saves, and what a checkpoint
-    /// carries while the recording runs. Nil until something has been said.
-    /// Preserves an existing title/notes so a re-save never clobbers them.
+    /// carries while the recording runs. Nil until something has been said or
+    /// typed. Preserves an existing title/notes so a re-save never clobbers
+    /// them.
     private func sessionMeeting(endingAt end: Date) -> Meeting? {
-        guard !transcript.isEmpty else { return nil }
+        guard isWorthKeeping else { return nil }
         // Carry each line's commit time into the saved meeting — it's what lets
         // notes anchor to the transcript moment they were written in. Without
         // it every saved line has a nil timestamp and note→transcript jumps
@@ -1214,7 +1285,7 @@ final class AudioMonitor: ObservableObject {
             id: currentMeetingID,
             title: Meeting.startingTitle(existing: liveTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                                     ? existing?.title : liveTitle,
-                                         calendar: sessionCalendarContext?.title),
+                                         calendar: sessionEvent?.title),
             date: sessionStart,
             duration: max(0, end.timeIntervalSince(sessionStart)),
             language: language.rawValue,
@@ -1226,8 +1297,8 @@ final class AudioMonitor: ObservableObject {
             tags: existing?.tags,
             folder: existing?.folder,
             actionItems: existing?.actionItems,
-            calendarTitle: sessionCalendarContext?.title ?? existing?.calendarTitle,
-            calendarAttendees: sessionCalendarContext?.attendees ?? existing?.calendarAttendees,
+            calendarTitle: sessionEvent?.title ?? existing?.calendarTitle,
+            calendarAttendees: sessionEvent?.attendees ?? existing?.calendarAttendees,
             frames: frames.isEmpty ? existing?.frames : frames)
         // Checkbox notes taken during the call flow into the action items.
         meeting.syncActionItems(fromNoteBlocks: blocksToStore)

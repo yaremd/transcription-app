@@ -169,8 +169,8 @@ enum Theme {
     // 15pt on a 640pt measure — roughly 70 characters a line — with the line
     // height opened up to about 1.5.
 
-    /// The meeting's title at the top of its page.
-    static let docTitle = Font.system(size: 24, weight: .semibold)
+    /// The title at the top of a page: a meeting's name, "Today".
+    static let docTitle = Font.system(size: 26, weight: .semibold)
     /// Notes, jotted notes, the follow-up draft.
     static let docBody = Font.system(size: 15)
     static let docBodyMedium = Font.system(size: 15, weight: .medium)
@@ -182,6 +182,22 @@ enum Theme {
     static let docMeasure: CGFloat = 640
     /// Extra leading between lines of document text.
     static let docLineSpacing: CGFloat = 5
+
+    // MARK: - The page
+    //
+    // Every screen in the window is the same page: one column of `docMeasure`,
+    // a quiet strip at its left that says when or who, and one bar at the
+    // bottom that is always in the same place.
+
+    /// What the column keeps clear of the window's edges.
+    static let pageMargin: CGFloat = 28
+    /// The strip at the column's left: a row's time, a line's speaker.
+    static let pageLead: CGFloat = 64
+    /// The bar's height, whatever is in it.
+    static let barHeight: CGFloat = 50
+    /// The widest the bar runs: the column and its rows' hover wash, so no
+    /// text ever shows beside it as the page scrolls underneath.
+    static let barWidth: CGFloat = docMeasure + 24
 
     // MARK: - Helpers
 

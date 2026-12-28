@@ -223,9 +223,12 @@ final class NotesGenerator {
     func extractActionItems(transcript: String, notes: String, languageHint: String, backend: NotesBackend) async throws -> [String] {
         let language = Self.writeLanguage(hint: languageHint, transcript: transcript)
         let system = """
-        Extract the concrete action items / tasks agreed in this meeting. \
-        Output ONLY the tasks, one per line, with no numbering, bullets, or extra commentary. \
-        Name the owner if the transcript does. If there are none, output exactly: NONE. \
+        List the concrete next steps that were agreed in this meeting. \
+        Output ONLY the steps, one per line, with no numbering, bullets, or extra commentary. \
+        Begin each line with who will do it, then a colon, then the step: "You: send the deck", "Dana: book the room". \
+        Write "You" for the app's user, whose lines are labeled "You", even when their name is known. \
+        For anyone else use the name or label the transcript has for them. \
+        If nobody took the step on, write it without a name. If there are none, output exactly: NONE. \
         \(languageRule(language))
         """
         var user = "TRANSCRIPT:\n\(transcript)"

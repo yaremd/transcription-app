@@ -49,6 +49,7 @@ enum NoteMark {
         if s == "[x]" || s == "[X]" { return .task(done: true, body: "") }
         if s == "[]" || s == "[ ]" { return .task(done: false, body: "") }
         if s.hasPrefix("- ") { return .bullet(String(s.dropFirst(2))) }
+        if s == "-", text.last == " " { return .bullet("") }   // a dot with nothing after it yet
         if s.hasPrefix("★") { return .highlight(String(s.dropFirst()).trimmingCharacters(in: .whitespaces)) }
         if s.hasPrefix("☆") { return .flagged(String(s.dropFirst()).trimmingCharacters(in: .whitespaces)) }
         return .plain(text)

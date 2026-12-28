@@ -4,9 +4,9 @@ import Foundation
 /// notes. The user picks one before generating; each carries the Markdown
 /// section headings to produce and a short context hint for the model.
 ///
-/// Note: action items and follow-ups are first-class features with their own
-/// sections on the meeting page, so templates deliberately don't repeat them —
-/// the notes stay a clean summary, not a duplicate of the checklist below.
+/// Note: next steps and follow-ups have their own places on the meeting page,
+/// so templates deliberately don't repeat them: the notes stay a clean
+/// summary, not a second copy of the list below them.
 struct NotesTemplate: Identifiable, Hashable, Codable {
     let id: String
     let name: String
@@ -28,8 +28,8 @@ struct NotesTemplate: Identifiable, Hashable, Codable {
 
     static let sales = NotesTemplate(
         id: "sales", name: "Sales call",
-        sections: ["Summary", "Customer needs", "Objections", "Pricing & terms", "Next steps"],
-        guidance: "This is a sales call. Emphasize the customer's pain points, objections, budget and timeline, and concrete next steps.")
+        sections: ["Summary", "Customer needs", "Objections", "Pricing & terms"],
+        guidance: "This is a sales call. Emphasize the customer's pain points, objections, budget and timeline.")
 
     static let interview = NotesTemplate(
         id: "interview", name: "Interview",

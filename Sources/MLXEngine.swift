@@ -36,6 +36,9 @@ actor MLXEngine {
         return ramGB >= 12 ? model7B : model3B
     }
 
+    /// How much of a download that is, for whoever is about to get it.
+    static var defaultModelSize: String { defaultModelID == model7B ? "4.3 GB" : "1.9 GB" }
+
     /// MLX only runs on Apple Silicon; Intel Macs fall back to the cloud option.
     static var isSupported: Bool {
         #if arch(arm64)

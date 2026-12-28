@@ -244,3 +244,14 @@ struct EdgeTabView: View {
         .accessibilityLabel(label)
     }
 }
+
+extension View {
+    /// Reports this view's width as it changes.
+    fileprivate func trackingWidth(_ width: Binding<CGFloat>) -> some View {
+        background {
+            GeometryReader { geo in
+                Color.clear.onChange(of: geo.size.width, initial: true) { _, new in width.wrappedValue = new }
+            }
+        }
+    }
+}
