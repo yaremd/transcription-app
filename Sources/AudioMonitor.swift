@@ -982,8 +982,16 @@ final class AudioMonitor: ObservableObject {
                         await self.file(caught.image, text: caught.text, sourceApp: caught.sourceApp,
                                         at: caught.at, meetingID: meetingID, caught: true)
                     }
-                })
+                },
+                unreadable: { [weak self] error in self?.logUnreadable(error) })
         }
+    }
+
+    /// macOS couldn't read a picture of the screen. The log keeps why, and the
+    /// problem report counts these and names the reason (`ProblemReport`).
+    private func logUnreadable(_ error: Error) {
+        let error = error as NSError
+        diagnosticsLog?.write("screen: unreadable picture, \(error.domain) \(error.code): \(error.localizedDescription)")
     }
 
     /// Reads the capture's text (unless the catcher already has), writes the
@@ -991,11 +999,15 @@ final class AudioMonitor: ObservableObject {
     /// the saved meeting, if it has been saved yet).
     private func file(_ image: CGImage, text known: String? = nil, sourceApp: String?, at: Date,
                       meetingID: UUID, caught: Bool = false) async {
-        let text: String
-        if let known {
-            text = known
-        } else {
-            text = (try? await ScreenTextReader.text(in: image)) ?? ""
+        var text = known ?? ""
+        var unread = false
+        if known == nil {
+            do {
+                text = try await ScreenTextReader.text(in: image)
+            } catch {
+                unread = true
+                await MainActor.run { logUnreadable(error) }
+            }
         }
         let fileName = "\(Int(at.timeIntervalSince1970)).jpg"
         do {
@@ -1021,6 +1033,8 @@ final class AudioMonitor: ObservableObject {
                 showNotice("Seal kept a slide that was shared. You can turn this off in Settings, Recording.", for: 12)
             } else if caught {
                 showNotice("Kept the slide that was shared.", for: 4)
+            } else if unread {
+                showNotice("Saved the screen. The text on it couldn't be read.", for: 5)
             } else {
                 showNotice(text.isEmpty ? "Saved the screen. There was no text on it to read."
                                         : "Saved the screen, and read the text on it.", for: 5)

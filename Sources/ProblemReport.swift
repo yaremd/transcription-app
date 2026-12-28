@@ -46,6 +46,10 @@ struct ProblemReport {
         var microphoneRestarts = 0
         var callAudioRestarts = 0
         var captureErrors = 0
+        /// Pictures of the screen macOS couldn't read, and the first reason it
+        /// gave ("com.apple.Vision 13"). Up to 1.7 one of these closed the app.
+        var unreadPictures = 0
+        var unreadReason = ""
         /// The app closed before this recording was stopped, and the meeting
         /// was rebuilt at the next launch (`SessionRecovery`). With no
         /// telemetry, this line in a report is the only way a crash in the
@@ -72,6 +76,11 @@ struct ProblemReport {
             if line.contains("--- diagnostics truncated") { d.truncated = true; continue }
             if line.contains("recovered at launch") { d.recovered = true; continue }
             if line.contains(" mic ERROR: ") || line.contains(" call audio ERROR: ") { d.captureErrors += 1; continue }
+            if let reason = value(in: line, after: " screen: unreadable picture, ", upTo: ":") {
+                d.unreadPictures += 1
+                if d.unreadReason.isEmpty { d.unreadReason = reason }
+                continue
+            }
             if line.contains(" mic: The microphone stopped responding") { d.microphoneRestarts += 1; continue }
             if line.contains(" call audio: The call's audio stopped arriving") { d.callAudioRestarts += 1; continue }
             if let session = line.range(of: "session start — ") {
@@ -201,6 +210,7 @@ struct ProblemReport {
             if d.microphoneRestarts + d.callAudioRestarts + d.captureErrors > 0 {
                 out += pair("Capture", "microphone restarted \(d.microphoneRestarts)×, call audio restarted \(d.callAudioRestarts)×, \(d.captureErrors) capture errors")
             }
+            if d.unreadPictures > 0 { out += pair("Screen pictures", "\(d.unreadPictures) couldn't be read (\(d.unreadReason))") }
             if d.truncated { out += pair("Note", "the log hit its size limit and stops early") }
             if d.recovered { out += pair("Recovered", "the app closed before this recording was stopped; rebuilt at the next launch") }
         } else if meeting != nil {

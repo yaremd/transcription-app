@@ -121,6 +121,24 @@ final class ProblemReportTests: XCTestCase {
         XCTAssertEqual(d.utterancesDecoded, 0)
     }
 
+    /// Up to 1.7 a picture macOS couldn't read closed the app. Now it is
+    /// counted, and the report names the reason without quoting anything.
+    func testPicturesThatCouldNotBeReadAreCountedAndNamed() {
+        let d = ProblemReport.diagnostics(fromLog: """
+               12.00 screen: caught Zoom, 214 chars in 9 lines
+               63.50 screen: unreadable picture, com.apple.Vision 13: The image is too small
+               90.10 screen: unreadable picture, com.apple.Vision 9: Something else
+            """)
+        XCTAssertEqual(d.unreadPictures, 2)
+        XCTAssertEqual(d.unreadReason, "com.apple.Vision 13")
+
+        let report = ProblemReport.text(
+            description: "", meeting: Self.meeting, diagnostics: d,
+            environment: Self.environment, attachingLog: false)
+        XCTAssertTrue(report.contains("2 couldn't be read (com.apple.Vision 13)"), report)
+        XCTAssertFalse(report.contains("too small"), "the reason's name is enough")
+    }
+
     // MARK: - Fixtures
 
     private static let meeting = Meeting(
