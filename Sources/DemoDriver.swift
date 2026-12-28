@@ -125,12 +125,17 @@ enum DemoDriver {
                                                wheel1: Int32(-(numbers.first ?? 0)), wheel2: 0, wheel3: 0),
                   let event = NSEvent(cgEvent: cg) else { return }
             let page = scrollView(in: window.contentView)
+            let top = page?.contentView.bounds.minY
             page?.scrollWheel(with: event)
             await pause(0.4)
-            // A form in another window doesn't listen to the wheel here.
-            if chosen != nil, let page {
-                page.contentView.scroll(to: NSPoint(x: 0, y: page.contentView.bounds.minY + (numbers.first ?? 0)))
+            // Neither a form in another window nor any page while the display
+            // sleeps listens to the wheel here.
+            if let page, page.contentView.bounds.minY == top {
+                var wanted = page.contentView.bounds
+                wanted.origin.y += numbers.first ?? 0
+                page.contentView.scroll(to: page.contentView.constrainBoundsRect(wanted).origin)
                 page.reflectScrolledClipView(page.contentView)
+                NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: page)
                 await pause(0.2)
             }
         case "type":
@@ -392,7 +397,9 @@ enum DemoDriver {
             }
             return (window?.contentView?.superview).map { dump($0, 0) } ?? ""
         case "frame": return window.map { "frame: \($0.frame) least \($0.contentMinSize)" } ?? ""
-        case "scroll": return "scroll: \(scrollView(in: window?.contentView)?.contentView.bounds ?? .zero)"
+        case "scroll":
+            let page = scrollView(in: window?.contentView)
+            return "scroll: \(page?.contentView.bounds ?? .zero) of \(page?.documentView?.frame.height ?? 0)"
         case "views":
             func dump(_ view: NSView, _ depth: Int) -> String {
                 String(repeating: " ", count: depth) + "\(type(of: view)) \(view.frame) \(view.toolTip ?? "")\n"

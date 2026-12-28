@@ -719,16 +719,28 @@ private struct NamesPanel: View {
 
     @EnvironmentObject private var store: MeetingStore
     @EnvironmentObject private var settings: AppSettings
+    /// What stands in each voice's field.
+    @State private var typed: [String: String] = [:]
+    /// The voice whose name is being typed.
+    @FocusState private var typing: String?
 
     var body: some View {
-        let voices = meeting.identifiedVoices.isEmpty ? (meeting.lines.contains { $0.speaker == "Others" } ? ["Others"] : [])
-            : meeting.identifiedVoices
         VStack(alignment: .leading, spacing: 14) {
             Text("Who was there?")
                 .font(Theme.docHeading)
             ForEach(voices, id: \.self) { voice in
-                NameRow(voice: voice, given: meeting.speakerNames?[voice] ?? "", label: label(voice), sample: sample(voice)) { name in
-                    store.update(meeting.id) { $0.name(voice, name) }
+                NameRow(name: Binding(get: { typed[voice] ?? "" }, set: { typed[voice] = $0 }),
+                        label: label(voice), sample: sample(voice)) { goOn(from: voice) }
+                    .focused($typing, equals: voice)
+            }
+            if !invited.isEmpty {
+                Wrapping(spacing: 12) {
+                    Text("Invited")
+                        .font(Theme.body)
+                        .foregroundStyle(.secondary)
+                    ForEach(invited, id: \.self) { guest in
+                        Button(guest) { pick(guest) }.buttonStyle(.word)
+                    }
                 }
             }
             HStack(spacing: 18) {
@@ -741,7 +753,59 @@ private struct NamesPanel: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.border, lineWidth: 1))
         .padding(.horizontal, -18)
+        .onAppear {
+            typed = names
+            typing = voices.first { typedName($0).isEmpty } ?? voices.first
+        }
+        .onChange(of: names) { _, now in typed.merge(now) { _, new in new } }
+        .onChange(of: typing) { before, _ in if let before { save(before) } }
+        .onDisappear { voices.forEach(save) }
+    }
+
+    private var names: [String: String] { meeting.speakerNames ?? [:] }
+
+    private var voices: [String] {
+        if !meeting.identifiedVoices.isEmpty { return meeting.identifiedVoices }
+        return meeting.lines.contains { $0.speaker == "Others" } ? ["Others"] : []
+    }
+
+    /// Who the calendar says was coming, and no voice has been given to yet.
+    private var invited: [String] {
+        let given = names.values.joined(separator: ", ")
+        return Array(HomeList.tidy(meeting.calendarAttendees ?? [], without: settings.userName)
+            .filter { !given.localizedCaseInsensitiveContains($0) }.prefix(8))
+    }
+
+    private func typedName(_ voice: String) -> String {
+        (typed[voice] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func save(_ voice: String) {
+        let name = typedName(voice)
+        guard name != names[voice] ?? "" else { return }
+        store.update(meeting.id) { $0.name(voice, name) }
+    }
+
+    /// Somebody from the invitation, for the voice being named. Several
+    /// people can share the one voice of a call's other side.
+    private func pick(_ guest: String) {
+        guard let voice = typing ?? voices.first(where: { typedName($0).isEmpty }) ?? voices.first else { return }
+        let so = names[voice] ?? ""
+        typed[voice] = voice == "Others" && !so.isEmpty ? "\(so), \(guest)" : guest
+        save(voice)
+        if let next = after(voice) { typing = next }
+    }
+
+    /// Return goes on to the next voice, and from the last one it is done.
+    private func goOn(from voice: String) {
+        save(voice)
+        if let next = after(voice) { typing = next } else { done() }
+    }
+
+    private func after(_ voice: String) -> String? {
+        voices.drop { $0 != voice }.dropFirst().first
     }
 
     private func label(_ voice: String) -> String {
@@ -758,34 +822,27 @@ private struct NamesPanel: View {
 }
 
 private struct NameRow: View {
-    let voice: String
-    let given: String
+    @Binding var name: String
     let label: String
     let sample: String
-    let save: (String) -> Void
-    @State private var name = ""
-    @FocusState private var typing: Bool
+    let next: () -> Void
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
             TextField(label, text: $name, prompt: Text(label).foregroundStyle(.secondary))
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 150)
-                .focused($typing)
-                .onSubmit(finish)
-                .onChange(of: typing) { _, now in if !now { finish() } }
+                .textFieldStyle(.plain)
+                .font(Theme.body)
+                .onSubmit(next)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(width: 170)
+                .background(Theme.background, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border, lineWidth: 1))
             Text(sample)
                 .font(Theme.body)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-        .onAppear { name = given }
-        .onDisappear(perform: finish)
-    }
-
-    private func finish() {
-        let text = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text != given { save(text) }
     }
 }
 

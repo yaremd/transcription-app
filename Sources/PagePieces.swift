@@ -470,3 +470,31 @@ struct TakesCursor: NSViewRepresentable {
         }
     }
 }
+
+/// Stands behind something on a scrolling page and says how much of the page
+/// is left below, each time somebody scrolls it. A page that grows, or that
+/// Seal moves itself, is not somebody scrolling, and SwiftUI's own measuring
+/// can't tell the two apart.
+struct ScrolledByHand: NSViewRepresentable {
+    let left: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+    func updateNSView(_ view: Watcher, context: Context) { view.left = left }
+
+    final class Watcher: NSView {
+        var left: (CGFloat) -> Void = { _ in }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            guard window != nil, let page = enclosingScrollView else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(scrolled),
+                                                   name: NSScrollView.didLiveScrollNotification, object: page)
+        }
+
+        @objc private func scrolled(_ note: Notification) {
+            guard let page = note.object as? NSScrollView, let document = page.documentView else { return }
+            left(document.frame.height + page.contentInsets.bottom - page.contentView.bounds.maxY)
+        }
+    }
+}

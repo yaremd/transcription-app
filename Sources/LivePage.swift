@@ -185,16 +185,6 @@ private struct SaidSoFar: View {
     let highlighted: Set<UUID>
     @Binding var following: Bool
 
-    private struct Edge: Equatable {
-        /// How far down the page is scrolled, and how much is left under it.
-        var top: CGFloat
-        var below: CGFloat
-    }
-    /// Where the page was a moment ago. Only compared with, so it is kept
-    /// where changing it draws nothing.
-    private final class Before { var top: CGFloat = 0 }
-    @State private var before = Before()
-
     var body: some View {
         if items.isEmpty {
             HearingYou(levels: monitor.levels, callAudioOn: monitor.systemAudioOn)
@@ -204,17 +194,7 @@ private struct SaidSoFar: View {
                              toggleStar: toggleStar)
                 // Whether you are at the end is decided by what you do, not
                 // by the page growing under you.
-                .onGeometryChange(for: Edge.self) { geometry in
-                    let shown = geometry.bounds(of: .scrollView) ?? .zero
-                    return Edge(top: shown.minY, below: geometry.size.height - shown.maxY)
-                } action: { now in
-                    if now.below < 40 {
-                        if highlighted.isEmpty { following = true }
-                    } else if now.top < before.top - 1 {
-                        following = false
-                    }
-                    before.top = now.top
-                }
+                .background(ScrolledByHand { left in following = left < 40 })
         }
     }
 

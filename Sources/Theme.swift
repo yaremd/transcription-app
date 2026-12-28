@@ -320,7 +320,7 @@ struct FloatingGlassGroup<Content: View>: View {
 
 // MARK: - Chips
 
-/// A small bordered chip with a colored dot: tags, statuses.
+/// A tag with its colour, and a cross to take it off.
 struct TagChip: View {
     let text: String
     var dotColor: Color? = nil
@@ -332,22 +332,28 @@ struct TagChip: View {
                 .fill(dotColor ?? Theme.tagColor(text))
                 .frame(width: 5, height: 5)
             Text(text)
-                .font(Theme.meta)
+                .font(Theme.sub)
                 .foregroundStyle(Theme.chipText)
                 .lineLimit(1)
             if let onRemove {
                 Button(action: onRemove) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 7, weight: .bold))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("Remove this tag")
+                .accessibilityLabel("Remove \(text)")
+                .padding(.leading, -3)
             }
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2.5)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 4))
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.border, lineWidth: 1))
+        .padding(.leading, 9)
+        .padding(.trailing, onRemove == nil ? 9 : 3)
+        .frame(height: 22)
+        .background(Theme.surface, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
     }
 }
 
