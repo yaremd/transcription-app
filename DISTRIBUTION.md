@@ -148,9 +148,9 @@ Monetization is off (`Monetization.enabled` in Entitlements.swift): every featur
 ## Try a change before it ships
 
 Every pull request that touches the app gets a copy to try, built on GitHub's
-Macs (`.github/workflows/trial.yml`): open the PR's **Copy to try** check, and
-the download is on its summary page. For a branch without a PR, run the same
-workflow by hand from the Actions tab.
+Macs once its tests pass (`.github/workflows/ci.yml`): open the PR's **copy to
+try** check, and the download is on its summary page. For a branch without a
+PR, run "Build and test" by hand from the Actions tab.
 
 It is the copy `scripts/trial.sh` makes, with a library of its own beside the
 installed Seal's. No signing key is on GitHub, so it isn't signed with the
