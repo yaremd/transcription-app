@@ -51,10 +51,11 @@ const set = (name, one, two) => {
   const small = { shells: 22, detail: .5, shadow: false };
   for (const mood of ['idle', 'sleep']) set(`Seal-${mood}`, ...await draw({ mode: mood, zoom: .84, shells: 40, detail: .8 }, 210));
   set('Seal-write', ...await draw({ mode: 'write', ...small }, 64));
-  // At the edge it is a head and shoulders, a little closer.
-  const edge = { zoom: 1.2, cy: .16, shadow: false, shells: 26 };
-  set('SealEdge', ...await draw({ mode: 'listen', ...edge }, 42, 12, .8));
-  // Lying down it is wider: over to the right, where the screen's edge cuts it, so the near flipper is whole.
-  set('SealEdgeAsleep', ...await draw({ mode: 'sleep', ...edge, zoom: 1.1, cy: 0, cx: -.24 }, 42));
+  // At the edge it is a head and shoulders, a little closer, and over to the right:
+  // the screen's edge may cut the far flipper, but the near one has to be whole.
+  const edge = { shadow: false, shells: 26 };
+  set('SealEdge', ...await draw({ mode: 'listen', ...edge, zoom: 1.14, cy: .14, cx: -.09 }, 42, 12, .8));
+  // Lying down it is wider, so it is further over.
+  set('SealEdgeAsleep', ...await draw({ mode: 'sleep', ...edge, zoom: 1.02, cy: .05, cx: -.30 }, 42));
   await browser.close();
 })();

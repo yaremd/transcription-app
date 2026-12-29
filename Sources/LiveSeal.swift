@@ -15,6 +15,11 @@ struct LiveSeal: View {
     let mood: Mood
     var size: CGFloat = 210
 
+    /// Asleep its flippers reach the sides of the frame, and sneezing, waving
+    /// or startled it takes more room than that. The sheet it is drawn on goes
+    /// this far past the frame, over whatever is there, so nothing is cut off.
+    private var spare: CGFloat { (size / 8).rounded() }
+
     @State private var ready = false
     @Environment(\.controlActiveState) private var active
 
@@ -26,7 +31,8 @@ struct LiveSeal: View {
                     .interpolation(.high)
             }
             if !DemoMode.isDrawn, !LocalScribeApp.isRunningTests {
-                SealCanvas(mood: mood, going: active != .inactive, fine: size > 100, ready: $ready)
+                SealCanvas(mood: mood, going: active != .inactive, size: size, spare: spare, ready: $ready)
+                    .padding(-spare)
             }
         }
         .frame(width: size, height: size)
@@ -37,9 +43,18 @@ struct LiveSeal: View {
 private struct SealCanvas: NSViewRepresentable {
     let mood: LiveSeal.Mood
     let going: Bool
-    /// Big enough for every hair to be worth drawing.
-    let fine: Bool
+    let size: CGFloat
+    let spare: CGFloat
     @Binding var ready: Bool
+
+    /// Every hair is worth drawing on the big one. Both are as large as their
+    /// stills: the zoom makes up for the spare room.
+    private var options: String {
+        let zoom = size / (size + spare * 2)
+        return size > 100
+            ? "{ zoom: \(0.84 * zoom), shells: 40, detail: .8, lively: true }"
+            : "{ zoom: \(zoom), shells: 22, detail: .5, shadow: false }"
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(ready: $ready) }
 
@@ -48,10 +63,11 @@ private struct SealCanvas: NSViewRepresentable {
         let view = SealWebView(frame: .zero, configuration: coordinator.configuration())
         view.setValue(false, forKey: "drawsBackground")
         view.navigationDelegate = coordinator
+        view.spare = spare
         coordinator.view = view
         coordinator.mood = mood
         coordinator.going = going
-        coordinator.fine = fine
+        coordinator.options = options
         if let page = Bundle.main.url(forResource: "seal", withExtension: "html"),
            let html = try? String(contentsOf: page, encoding: .utf8) {
             view.loadHTMLString(html, baseURL: nil)
@@ -82,7 +98,7 @@ private struct SealCanvas: NSViewRepresentable {
         weak var view: SealWebView?
         var mood = LiveSeal.Mood.idle
         var going = true
-        var fine = true
+        var options = "{}"
         private var loaded = false
         private var pointer: Any?
         private var lastLook = 0.0
@@ -107,7 +123,7 @@ private struct SealCanvas: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             loaded = true
-            run("mascot.start('\(mood.rawValue)', \(fine ? "{ zoom: .84, shells: 40, detail: .8, lively: true }" : "{ shells: 22, detail: .5, shadow: false }"))")
+            run("mascot.start('\(mood.rawValue)', \(options))")
             if !going { run("mascot.go(false)") }
         }
 
@@ -154,6 +170,12 @@ private final class SealWebView: WKWebView {
     override var acceptsFirstResponder: Bool { false }
     override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) { menu.removeAllItems() }
+
+    /// A click on the spare room around the seal is for what lies under it.
+    var spare: CGFloat = 0
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        frame.insetBy(dx: spare, dy: spare).contains(point) ? super.hitTest(point) : nil
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

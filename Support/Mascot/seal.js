@@ -8,13 +8,13 @@ class Seal {
     forest:{a:[.13,.42,.31], b:[.55,.80,.52], d:[.05,.20,.15], cheek:[.83,.95,.42], eye:[.02,.06,.045], m:[.80,.92,.68]},
     coral: {a:[1,.56,.44], b:[1,.82,.72], d:[.72,.25,.18], cheek:[1,.88,.45], eye:[.16,.05,.05], m:[1,.93,.84]},
   };
-  /* Shapes. u: how high the face sits; ex, ey: the eyes; e: their size; m: muzzle; n: nose; w: whiskers; fl: flippers */
+  /* Shapes. u: how high the face sits; ex, ey: the eyes; e: their size; m: muzzle; n: nose; w: whiskers; fl: flippers; fright: how far the fur jumps up when startled, less when it is long */
   static LOOKS = {
     now:      {len:.095, den:150, u:0, ex:.385, ey:.505, e:1, m:1, n:1, w:1, fl:1, side:0, shade:0, sh:.62,
       spots:[[0,1.06,.066],[-.175,.925,.066],[.175,.925,.066]], belly:[-.42,.66,.62], cheek:[.60,.36,.10], rest:[1.04,-.82,.80]},
     puff:     {tuft:1, len:.31, den:84, u:.02, ex:.30, ey:.50, e:1.22, m:.80, n:.9, w:.95, fl:.95, side:.8, shade:1, sh:.5,
       top:.84, base:.93, high:1.02, p:.92, dy:.10, floor:-.66,
-      spots:[[0,.98,.07],[-.17,.88,.07],[.17,.88,.07]], belly:[-.40,.56,.56], cheek:[.52,.34,.10], rest:[1.0,-.78,.86]},
+      spots:[[0,.98,.07],[-.17,.88,.07],[.17,.88,.07]], belly:[-.40,.56,.56], cheek:[.52,.34,.10], rest:[1.0,-.78,.86], fright:.5},
   };
   static MODES = ['idle','listen','write','sealed','secret','sleep'];
 
@@ -253,7 +253,7 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
       if(a.n==='nod'){arc=1;pitch+=S(a.t*11)*.12*(1-k);sq-=.04*e}
       if(a.n==='shy'){twist=-a.side*.5*e;lean+=a.side*.13*e;eye=k<.8?0:1;arc=k<.8?1:0;puff=.35*e;if(!pad&&!wax)fl[a.side<0?0:1]=[a.side*.56,.22,1.05]}
       if(a.n==='wave'){const s=a.side>0?1:0;fl[s]=[a.side*(1.30+S(a.t*15)*.16),.72,.42];lean-=a.side*.09;arc=k<.7?1:0}
-      if(a.n==='startle'){hop=Math.max(0,S(Math.min(1,k*2.4)*Math.PI))*.28;puff=1.1*(1-k);eye=1;arc=0;fl=[[-1.35,.1,.3],[1.35,.1,.3]]}
+      if(a.n==='startle'){hop=Math.max(0,S(Math.min(1,k*2.4)*Math.PI))*.28;puff=1.1*(this.L.fright||1)*(1-k);eye=1;arc=0;fl=[[-1.35,.1,.3],[1.35,.1,.3]]}
       if(a.n==='spin'){const z=Math.min(1,k/.6),u=z*z*(3-2*z);yaw=u*Math.PI*4;hop=S(z*Math.PI)*.34;if(k>.6){lean+=S(a.t*8)*.16*(1-k)*2.4;eye=.45}else arc=1;fl=[[-1.35,-.15,.2],[1.35,-.15,.2]]}
       if(a.n==='hop'){const j=k<.5?k*2:k*2-1,h=S(j*Math.PI);hop=Math.max(0,h)*.20;sq+=(j<.12||j>.9)?-.10:.05*h;fl=fl.map((f,i)=>[(i?1:-1)*1.25,-.45+h*.35,.45]);tail+=.3*h}
       if(a.n==='lookin'){pitch+=.20*e;near=.34*e;twist*=1-e;lean+=a.side*.10*S(a.t*2.6)*e;if(k>.4&&k<.5)eye=0}
@@ -295,18 +295,19 @@ precision highp float; in vec2 v; uniform float uA; out vec4 o; void main(){floa
     const flips=()=>{uni(this.fur);gl.enable(gl.CULL_FACE);s.fl.forEach((T,i)=>{const k=i?1:-1;const front=Math.min(1,Math.max(0,(T[2]-.45)/.6));const lo=Math.min(1,Math.max(0,(-.62-T[1])/.2)),p=[k*(.76-.02*front-.12*lo),-.08+Math.max(0,T[1])*.12-.44*lo,(.34+.24*front)*(1-lo)+.50*lo];let y=T.map((v,j)=>p[j]-v);const len=Math.hypot(...y);y=y.map(v=>v/len);
         let z=[k*.35*(1-front)+k*.25*front,.15,1];const dz=z[0]*y[0]+z[1]*y[1]+z[2]*y[2];z=z.map((v,j)=>v-y[j]*dz);const l=Math.hypot(...z);z=z.map(v=>v/l);const x=[y[1]*z[2]-y[2]*z[1],y[2]*z[0]-y[0]*z[2],y[0]*z[1]-y[1]*z[0]];
         fur(this.mFlip,Seal.trs(p,x,y,z,[(1-.14*lo)*K.fl,len/.92,(1+.15*lo)*K.fl]),(K.tuft?.19:Math.min(.13,L)*.85),K.tuft?58:64,C.a,C.b,26)})};
-    // tail, behind and to the side
-    const drawTail=()=>{for(const k of[-1,1])fur(this.mTail,K.p?A(.84*K.base/1.13,-.72,-.30,[.86,.95,.95],0,-.35,2.45+s.tail+k*.40):A(.80,-.60,-.30,[.82,.86,.95],0,-.35,2.12+s.tail+k*.44),(K.tuft?.17:Math.min(.13,L)*.85),52,C.a,C.b,22)};
-    const cosY=Math.cos(s.yaw);if(!o.icon){if(cosY>=0)drawTail();gl.depthMask(false);flips();gl.depthMask(true)}
+    // tail, behind and to the side; whatever is nearer goes last, or its soft edge is a pale line around it
+    const tx=K.p?.84*K.base/1.13:.80;
+    const drawTail=()=>{for(const k of[-1,1])fur(this.mTail,K.p?A(tx,-.72,-.30,[.86,.95,.95],0,-.35,2.45+s.tail+k*.40):A(tx,-.60,-.30,[.82,.86,.95],0,-.35,2.12+s.tail+k*.44),(K.tuft?.17:Math.min(.13,L)*.85),52,C.a,C.b,22)};
+    const tailFirst=tx*sy+.30*cy>=0;if(!o.icon){if(tailFirst)drawTail();gl.depthMask(false);flips();gl.depthMask(true)}
     fur(this.mBody,A(0,0,0),o.icon?.085:L,o.icon?300:K.den,C.a,C.b);
-    if(cosY<0&&!o.icon)drawTail();
+    if(!tailFirst&&!o.icon)drawTail();
     // muzzle
     const fz=o.icon?.80:this.fzM,I=o.icon?1:0,fy=Math.min(1.32,1/s.sq);gl.uniform3fv(this.fur.u.uDark,C.m.map((v,i)=>v*(K.p?[.88,.84,.74]:[.70,.64,.50])[i]));if(K.p){gl.uniform1f(this.fur.u.uTuft,0);gl.uniform1f(this.fur.u.uGrain,1)}for(const k of[-1,1])fur(this.mPuff,A(k*.150*K.m,.345+K.u,fz,[.178*K.m,.150*fy*K.m,.135*K.m]),K.p?.05:.045,I?80:K.p?40:44,C.m,C.m,20);gl.uniform3fv(this.fur.u.uDark,C.d);if(K.p){gl.uniform1f(this.fur.u.uGrain,0);gl.uniform1f(this.fur.u.uTuft,K.tuft||0)}
     // the smooth face
-    uni(this.sm);gl.disable(gl.CULL_FACE);if(K.tuft){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(0,-90000)} // a stray hair doesn't cut the eyes or the whiskers
+    uni(this.sm);gl.disable(gl.CULL_FACE);if(K.tuft){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(0,-90000*(1+2*s.puff))} // a stray hair doesn't cut the eyes or the whiskers, not even with the fur on end
     const open=s.arc===0?s.eye:0;
     for(const k of[-1,1]){const B=I?1.35:K.e,x=k*K.ex,y=K.ey,z=I?.745:this.fzE;
-      if(s.arc!==0||open<.12){const up=s.arc>0?1:-1;sm(this.mArc,A(x,y,z+.035,[.078*B**.7,.060*B**.7*(s.arc===0?.15:up),.078],0,k*.35,0),C.eye,.5)}
+      if(s.arc!==0||open<.12){const up=s.arc>0?1:-1;sm(this.mArc,A(x,y,z+.035,[.078*B**.7,.060*B**.7*(s.arc===0?.45:up),.078],0,k*.35,0),C.eye,.5)}
       else{const e=.35+.65*open;sm(this.mBall,A(x,y,z,[.060*B,.066*e*B*fy,.05],0,k*.35,0),C.eye,1)
         if(open>.6)sm(this.mBall,A(x-.014*B+k*.008,y+.024*B,z+.046,[.014*B,.015*B,.010]),[1,1,1],0)}}
     sm(this.mNose,A(0,.470+K.u-(1-K.m)*.10,fz+.115*K.m,[.098*K.n,.068*fy*K.n,.062*K.n]),this.o.coat==='forest'?[.03,.10,.075]:[.17,.145,.135],.12);
