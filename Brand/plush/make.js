@@ -33,15 +33,22 @@ const set = (name, one, two) => {
     };
   });
 
-  // Icons. The art is a rounded square of 824/1024 in the middle, as macOS wants.
+  // Icons: the seal's own face looking out of the forest green, so its fur has an
+  // edge to show. The art is a rounded square of 824/1024 in the middle, as macOS wants.
+  const face = await page.evaluate(() => {
+    const [c, x] = canvas(2048, 2048), light = x.createRadialGradient(1024, 700, 0, 1024, 700, 1500);
+    light.addColorStop(0, '#1F6650'); light.addColorStop(1, '#0A2A21'); x.fillStyle = light; x.fillRect(0, 0, 2048, 2048);
+    x.drawImage(pose(2048, { mode: 'idle', zoom: 1.7, cy: .40, shells: 64, detail: 1.2, shadow: false }, 1), 0, 0);
+    return shrink(c, 1024, 1024).toDataURL();
+  });
+  save('Brand/plush/icon.png', face);
   for (const px of [16, 32, 64, 128, 256, 512, 1024]) {
     save(`${out}/AppIcon.appiconset/icon_${px}.png`, await page.evaluate(async ([px, src]) => {
       const [c, x] = canvas(px, px), side = Math.round(px * 824 / 1024), at = Math.round((px - side) / 2);
-      const [art, a] = canvas(1024, 1024); // The picture's own corners are rounder than macOS's, so it is grown past them.
-      const grow = px > 32 ? 24 : 0; a.drawImage(await picture(src), -grow, -grow, 1024 + grow * 2, 1024 + grow * 2);
+      const [art, a] = canvas(1024, 1024); a.drawImage(await picture(src), 0, 0, 1024, 1024);
       x.beginPath(); x.roundRect(at, at, side, side, side * .2237); x.clip();
       x.drawImage(shrink(art, side, side), at, at); return c.toDataURL();
-    }, [px, uri(px > 32 ? 'Brand/plush/icon.png' : 'Brand/plush/mark-flat.svg')]));
+    }, [px, px > 32 ? face : uri('Brand/plush/mark-flat.svg')]));
   }
 
   const draw = (o, size, frames = 1, level = 0) => page.evaluate(([o, size, frames, level]) => {

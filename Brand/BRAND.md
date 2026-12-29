@@ -88,8 +88,10 @@ files; change one and change the other.
 
 ## App icon
 
-`Support/Assets.xcassets/AppIcon.appiconset`, made by `node Brand/plush/make.js`: the plush face
-(`plush/icon.png`) in macOS's rounded square, and the flat face at 32 px and below, where fur is a blur.
+`Support/Assets.xcassets/AppIcon.appiconset`, made by `node Brand/plush/make.js`: the long-haired
+seal's face against forest green, so its fur has an edge to show, in macOS's rounded square (`plush/icon.png` is
+the full square). At 32 px and below it is the flat face, where fur is a blur. Yarem's own picture, which the icon
+was before 29 December, is `plush/reference/icon.png`.
 
 ## Website
 
