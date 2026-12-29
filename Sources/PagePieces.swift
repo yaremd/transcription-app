@@ -288,7 +288,7 @@ struct ListRowStyle: ButtonStyle {
 }
 
 extension View {
-    /// The pointing hand over a button, as Yarem wants it. macOS 14 has no
+    /// The pointing hand over a button. macOS 14 has no
     /// way to ask for it that holds, and keeps the arrow.
     @ViewBuilder
     func handOverButton(_ on: Bool = true) -> some View {
