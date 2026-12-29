@@ -72,7 +72,8 @@ actor TranscriptPolisher {
 
         var utterances: [Utterance] = []
         for (url, speaker, voices) in [(micURL, "You", nil), (systemURL, "Others", voices)] {
-            guard let url, let audio = Self.loadAudio(url) else { continue }
+            guard let url, var audio = Self.loadAudio(url) else { continue }
+            if let voices { VoicedWindows.evenOut(&audio, voices: voices) }
             utterances += try await transcribeStream(pipe: pipe, audio: audio, speaker: speaker, voices: voices,
                                                      options: options, likely: likely,
                                                      foreign: foreign, gap: gap)
