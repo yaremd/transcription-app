@@ -253,11 +253,15 @@ struct MeetingPage: View {
 
     private var context: AskContext {
         let meeting = meeting, userName = settings.userName
-        return AskContext(meetingID: meeting.id, live: false,
+        return AskContext(meetingID: meeting.id,
                           languageHint: TranscriptLanguage(rawValue: meeting.language)?.notesHint ?? "the same language as the transcript",
                           backend: settings.notesBackend, lines: { meeting.askLines },
                           transcriptText: { meeting.aiTranscript(userName: userName) },
-                          participants: { meeting.aiParticipants(userName: userName) })
+                          participants: { meeting.aiParticipants(userName: userName) },
+                          withoutLines: {
+                              meeting.unwritten == true ? "This meeting's text isn't written down yet. Ask again in a few minutes."
+                                  : "There is no transcript here to answer from."
+                          })
     }
 }
 
