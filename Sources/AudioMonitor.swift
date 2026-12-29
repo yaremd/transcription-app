@@ -475,7 +475,9 @@ final class AudioMonitor: ObservableObject {
     /// Prepares the model again when macOS has cleared the prepared one away,
     /// before a recording finds out. Not while anybody needs the model, not
     /// without the space for it, and not over and over on a disk that is full
-    /// again within the hour.
+    /// again within the hour. (On the main thread, like everything else that
+    /// lines up for the model. The loop that asks for it isn't.)
+    @MainActor
     func prepareModelAgain(hasSpace: () -> Bool = { PreparedModel.hasSpace }) async {
         guard !needsSpeechModel, !ProcessInfo.processInfo.isLowPowerModeEnabled,
               Date().timeIntervalSince(lastPreparedAgainAt) >= 60 * 60,
