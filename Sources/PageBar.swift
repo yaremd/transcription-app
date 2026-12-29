@@ -50,6 +50,7 @@ struct HomeBar: View {
 
 struct RecordButton: View {
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
@@ -65,7 +66,9 @@ struct RecordButton: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accentGlass()
+        .accentGlass(hovering ? Theme.accentHover : Theme.accent)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
         .help("Start recording (⌘N)")
     }
 }
@@ -73,11 +76,11 @@ struct RecordButton: View {
 extension View {
     /// The accent as glass, for the one button that floats on its own.
     @ViewBuilder
-    fileprivate func accentGlass() -> some View {
+    fileprivate func accentGlass(_ fill: Color) -> some View {
         if #available(macOS 26.0, *) {
-            glassEffect(.regular.tint(Theme.accent).interactive(), in: .capsule)
+            glassEffect(.regular.tint(fill).interactive(), in: .capsule)
         } else {
-            background(Theme.accent, in: Capsule())
+            background(fill, in: Capsule())
                 .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
         }
     }

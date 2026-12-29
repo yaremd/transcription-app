@@ -302,6 +302,7 @@ struct NextButton: View {
     let title: String
     let symbol: String
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
@@ -314,25 +315,43 @@ struct NextButton: View {
             .foregroundStyle(Theme.onAccent)
             .padding(.horizontal, 16)
             .frame(height: Theme.barHeight - 14)
-            .background(Theme.accent, in: Capsule())
+            .background(hovering ? Theme.accentHover : Theme.accent, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(PressDip())
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
         .fixedSize()
     }
 }
 
 /// A word that does something, set in the text around it: "Try again",
-/// "Not now".
+/// "Not now". Under the pointer a quiet one darkens, a green one gets a line.
 struct WordButtonStyle: ButtonStyle {
     var quiet = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.bodyMedium)
-            .foregroundStyle(quiet ? AnyShapeStyle(.secondary) : AnyShapeStyle(Theme.accent))
-            .opacity(configuration.isPressed ? 0.6 : 1)
-            .contentShape(Rectangle())
+        Word(configuration: configuration, quiet: quiet)
+    }
+
+    private struct Word: View {
+        let configuration: Configuration
+        let quiet: Bool
+        @State private var hovering = false
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            let lit = hovering && isEnabled
+            configuration.label
+                .font(Theme.bodyMedium)
+                .foregroundStyle(!quiet ? AnyShapeStyle(Theme.accent)
+                                 : lit ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .underline(lit && !quiet)
+                .opacity(configuration.isPressed ? 0.6 : 1)
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+                .animation(.easeOut(duration: 0.12), value: hovering)
+        }
     }
 }
 

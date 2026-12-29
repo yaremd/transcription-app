@@ -132,6 +132,8 @@ need two green buttons, one of them isn't the next step.
 - Motion: ease-out, 0.12 to 0.2 seconds, for hover, press and things that come and go. Nothing decorative, nothing that
   loops except the recording dot and the seal, which moves only in the window in front. Honor Reduce Motion.
 - A line of text never sits on a control: lay it beside, or let it scroll away first.
+- Every button answers the pointer: a green one lightens to `accentHover`, a quiet word darkens to ink, a green word
+  gets a line under it.
 - Hover may show more (the time of a line, an empty circle for a new step), but its place is always kept, and whatever
   it does can also be reached from a menu.
 - Icon buttons have a `.help` and a label for VoiceOver.

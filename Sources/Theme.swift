@@ -42,6 +42,8 @@ enum Theme {
     /// Anything filled with `accent` must draw its content in `onAccent`.
     /// Never `.white` — that vanishes on lime.
     static let accent = dynamic(light: 0x14513C, dark: 0xD3F36B)
+    /// The accent as a fill with the pointer on it.
+    static let accentHover = dynamic(light: 0x237558, dark: 0xEAFFA8)
 
     /// Foreground for content sitting on an `accent` fill. Flips with the
     /// appearance because the accent itself does.

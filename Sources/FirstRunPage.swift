@@ -102,6 +102,7 @@ private struct SetupRow<Trailing: View>: View {
 private struct SetupButton: View {
     let title: String
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(title, action: action)
@@ -109,6 +110,9 @@ private struct SetupButton: View {
             .buttonBorderShape(.capsule)
             .controlSize(.large)
             .tint(Theme.accent)
+            .background(hovering ? Theme.accent.opacity(0.16) : .clear, in: Capsule())
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }
 
