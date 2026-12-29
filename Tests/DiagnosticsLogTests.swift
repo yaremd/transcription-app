@@ -64,6 +64,40 @@ final class DiagnosticsLogTests: XCTestCase {
         XCTAssertFalse(text.contains("after"))
     }
 
+    /// The words of a cut-off meeting are written down later, and what that did
+    /// belongs under what the recording did, not in place of it. The cap is
+    /// for the whole file.
+    func testALogCanGoOnWhereAnotherStopped() throws {
+        let url = scratchURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let recording = DiagnosticsLog(url: url)
+        recording.write("the recording")
+        recording.close()
+        _ = try waitForContents(of: url)
+
+        let later = DiagnosticsLog(url: url, byteLimit: 300, continuing: true)
+        for i in 0..<50 { later.write("later \(i)") }
+        later.close()
+
+        var text = ""
+        for _ in 0..<100 where !text.contains("diagnostics truncated") {
+            text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertTrue(text.contains("the recording"))
+        XCTAssertTrue(text.contains("later 0"))
+        XCTAssertFalse(text.contains("later 49"))
+        XCTAssertLessThan(text.utf8.count, 600)
+
+        DiagnosticsLog(url: url).close()
+        for _ in 0..<100 where !text.isEmpty {
+            text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertEqual(text, "", "a new recording starts a log of its own")
+    }
+
     /// Writes are asynchronous on a background queue; give them a moment to
     /// drain before reading.
     private func waitForContents(of url: URL, timeout: TimeInterval = 5) throws -> String {

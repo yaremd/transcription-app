@@ -526,7 +526,7 @@ struct AskBar<Leading: View, Trailing: View>: View {
         guard canSend else { return }
         guard entitlements.allows(.askMeeting) else { return entitlements.requestUpgrade(for: .askMeeting) }
         guard !context.lines().isEmpty else {
-            say(context.live ? "Nothing has been said yet." : "There is no transcript here to answer from.")
+            say(context.withoutLines())
             return
         }
         let question = input.trimmingCharacters(in: .whitespacesAndNewlines)

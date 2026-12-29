@@ -74,10 +74,13 @@ final class AppSettings: ObservableObject {
     /// said (`AutoStar`). On by default.
     @Published var autoStars: Bool { didSet { d.set(autoStars, forKey: "autoStars") } }
 
-    private let d = UserDefaults.standard
+    private let d: UserDefaults
     private static let apiKeyAccount = "cloudAPIKey"
 
-    init() {
+    /// (A parameter so that a test can change a setting without changing it
+    /// for the person whose Mac it runs on.)
+    init(defaults d: UserDefaults = .standard) {
+        self.d = d
         cloudNotesEnabled = d.bool(forKey: "cloudNotesEnabled")
         cloudBaseURL = d.string(forKey: "cloudBaseURL") ?? "https://api.openai.com/v1"
         cloudModel = d.string(forKey: "cloudModel") ?? "gpt-4o-mini"

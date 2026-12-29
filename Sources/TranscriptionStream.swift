@@ -50,10 +50,20 @@ final class TranscriptionStream {
     /// at a time and the audio turned out to be fine (2026-07-31).
     var diagnostics: (@Sendable (String) -> Void)?
 
+    /// Something was said, and waits to be written down. Called on whatever
+    /// thread the sound arrives on, and with the stream locked, so nothing may
+    /// be asked of the stream from in here.
+    var onWaiting: (() -> Void)?
+
     /// Commits enqueued but not yet decoded. A stream that goes quiet because
     /// its chain is backed up looks identical, from the transcript alone, to
     /// one that is hearing silence — this is what tells them apart.
     private var pendingCommits = 0
+    /// Those of them that have speech in them.
+    private var pendingSpeech = 0
+    /// How many utterances with speech in them still wait to be written down.
+    /// An utterance is counted out just before it is reported.
+    var waitingUtterances: Int { lock.withLock { pendingSpeech } }
 
     private let label: String
     private let transcribe: ([Float], TranscribeMode) async -> String
@@ -94,8 +104,16 @@ final class TranscriptionStream {
     private let preRollSeconds = 1.2        // context kept ahead of a speech onset
     private let trimPadSeconds = 0.3        // padding kept around the voiced span
 
-    init(label: String, transcribe: @escaping ([Float], TranscribeMode) async -> String) {
+    /// Where finished utterances wait until the model can take them. Nil when
+    /// it can from the start.
+    private let gate: SpeechGate?
+
+    /// `startedAt` dates the first sample when it isn't arriving just now.
+    init(label: String, gate: SpeechGate? = nil, startedAt: Date? = nil,
+         transcribe: @escaping ([Float], TranscribeMode) async -> String) {
         self.label = label
+        self.gate = gate
+        streamStart = startedAt
         self.transcribe = transcribe
     }
 
@@ -185,10 +203,11 @@ final class TranscriptionStream {
     // MARK: - Live pass
 
     /// A live pass may start only when the previous one finished, no final pass
-    /// is hogging the model, and enough time passed. The cadence adapts to how
-    /// long transcription actually takes, so a slow model never builds a backlog.
+    /// is hogging the model or waiting for it, and enough time passed. The
+    /// cadence adapts to how long transcription actually takes, so a slow model
+    /// never builds a backlog.
     private func canStartLiveLocked() -> Bool {
-        guard !liveInFlight && !commitBusy else { return false }
+        guard !liveInFlight && !commitBusy && pendingSpeech == 0 && gate?.isBehind != true else { return false }
         let interval = max(baseLiveInterval, min(lastLiveDuration * 1.3, 3.0))
         return Date().timeIntervalSince(lastLiveStart) >= interval
     }
@@ -242,15 +261,23 @@ final class TranscriptionStream {
     private func enqueueCommitLocked(id: Int, audio: [Float], timing: UtteranceTiming) {
         let previous = commitChain
         pendingCommits += 1
+        if !audio.isEmpty {
+            pendingSpeech += 1
+            onWaiting?()
+        }
         let queued = Date()
         let depth = pendingCommits
         commitChain = Task(priority: .userInitiated) {
             await previous?.value
             var text: String?
-            if !audio.isEmpty {
-                // How long this utterance sat behind the ones before it. A
-                // stream starving on a shared model shows up here as a wait
-                // that keeps climbing, long before the transcript looks wrong.
+            if !audio.isEmpty, await self.gate?.pass() == false {
+                self.diagnostics?(String(format: "[%@] commit #%d given up on after %.1fs",
+                                         self.label, id, Date().timeIntervalSince(queued)))
+            } else if !audio.isEmpty {
+                // How long this utterance sat behind the ones before it, and
+                // before a model that wasn't ready. A stream starving on a
+                // shared model shows up here as a wait that keeps climbing,
+                // long before the transcript looks wrong.
                 let waited = Date().timeIntervalSince(queued)
                 self.setCommitBusy(true)
                 let decodeStart = Date()
@@ -263,14 +290,15 @@ final class TranscriptionStream {
                     self.label, id, waited, decoded, depth,
                     text.map { "\"\($0.prefix(80))\"" } ?? "EMPTY (decoded to nothing)"))
             }
-            self.noteCommitFinished()
+            self.noteCommitFinished(spoken: !audio.isEmpty)
             self.onCommit?(id, text, timing)
         }
     }
 
-    private func noteCommitFinished() {
+    private func noteCommitFinished(spoken: Bool) {
         lock.lock()
         pendingCommits -= 1
+        if spoken { pendingSpeech -= 1 }
         lock.unlock()
     }
 

@@ -7,7 +7,7 @@ import Combine
 /// for, on top of whatever has been changed there meanwhile.
 @MainActor
 final class MeetingJobs: ObservableObject {
-    enum Job: Hashable { case notes, rewrite, steps, followUp, transcript, speakers }
+    enum Job: Hashable { case words, notes, rewrite, steps, followUp, transcript, speakers }
 
     @Published private(set) var running: [UUID: Set<Job>] = [:]
     @Published private(set) var problems: [UUID: [Job: String]] = [:]
@@ -33,11 +33,22 @@ final class MeetingJobs: ObservableObject {
     private let vocabulary: VocabularyStore
     private let entitlements: EntitlementService
     private let generator = NotesGenerator()
+    /// The speech model, for words that have to be written down afterwards. One
+    /// of its own, so that a recording doesn't have to wait for them.
+    private let makeSpeechModel: () -> any SpeechModel
+    /// Meetings opened while they still lacked words. The notes come after.
+    private var opened: Set<UUID> = []
+    private var missingWords: Task<Void, Never>?
     /// Meetings already looked at for a title and for names since launch.
     private var askedForTitle: Set<UUID> = []
     private var askedForNames: Set<UUID> = []
 
-    init(store: MeetingStore, settings: AppSettings, vocabulary: VocabularyStore, entitlements: EntitlementService) {
+    /// The last two are for tests, which bring a model of their own.
+    init(store: MeetingStore, settings: AppSettings, vocabulary: VocabularyStore, entitlements: EntitlementService,
+         staged: Bool = DemoMode.isStaged && ProcessInfo.processInfo.environment["SEAL_DEMO_MODEL"] != "1",
+         speechModel: @escaping () -> any SpeechModel = { Transcriber() }) {
+        self.staged = staged
+        makeSpeechModel = speechModel
         self.store = store
         self.settings = settings
         self.vocabulary = vocabulary
@@ -51,7 +62,7 @@ final class MeetingJobs: ObservableObject {
 
     /// A demo run shows made-up meetings and loads no model, unless it was
     /// started to try one.
-    private let staged = DemoMode.isStaged && ProcessInfo.processInfo.environment["SEAL_DEMO_MODEL"] != "1"
+    private let staged: Bool
 
     // MARK: - Opening a meeting
 
@@ -61,7 +72,10 @@ final class MeetingJobs: ObservableObject {
     /// words, and the notes wait with it.
     func attend(to id: UUID, after lastWords: Task<Void, Never>? = nil) {
         guard !staged, let meeting = meeting(id) else { return }
-        if meeting.hasNotes || meeting.generatedNotes != nil {
+        if meeting.unwritten == true {
+            opened.insert(id)
+            Task { await getWords(of: id, after: lastWords) }
+        } else if meeting.hasNotes || meeting.generatedNotes != nil {
             if !meeting.lines.isEmpty, !isWriting(id) { catchUp(id) }
         } else if !meeting.lines.isEmpty {
             write(id, after: lastWords)
@@ -83,6 +97,63 @@ final class MeetingJobs: ObservableObject {
     private func catchUp(_ id: UUID) {
         suggestTitle(id)
         suggestNames(id)
+    }
+
+    /// The launch: meetings whose words were left to their sound, because Seal
+    /// quit or was cut off before the speech model was ready for them. One at a
+    /// time, and only while the recorder has no use for the model itself.
+    func getMissingWords(whenever recorderIsIdle: @escaping @MainActor () -> Bool) {
+        guard !staged, missingWords == nil else { return }
+        missingWords = Task {
+            for id in store.meetings.filter({ $0.unwritten == true }).map(\.id) {
+                while !recorderIsIdle() { try? await Task.sleep(nanoseconds: 5_000_000_000) }
+                await getWords(of: id)
+            }
+            missingWords = nil
+        }
+    }
+
+    /// A meeting that lacks words, because the speech model wasn't ready for
+    /// them. The recorder may still be waiting for it. If nobody is, they are
+    /// written down from the sound.
+    private func getWords(of id: UUID, after lastWords: Task<Void, Never>? = nil) async {
+        guard !isRunning(.words, for: id), meeting(id)?.unwritten == true else { return }
+        begin(.words, id)
+        await lastWords?.value
+        let problem = await writeDown(id)
+        end(.words, id, problem: problem)
+        if problem == nil, opened.remove(id) != nil { attend(to: id) }
+    }
+
+    /// Writes a meeting's words down from its saved sound, with the model its
+    /// recording would have used. What went wrong, if anything did.
+    private func writeDown(_ id: UUID) async -> String? {
+        guard let meeting = meeting(id), meeting.unwritten == true else { return nil }
+        let audio = store.existingAudioURLs(for: id)
+        if !store.hasAudio(for: id), store.hasUnfinishedAudio(for: id) {
+            return "The sound of this recording couldn’t be finished, probably because the disk is full. Free up some space, then open Seal again."
+        }
+        do {
+            var lines: [StoredLine] = []
+            if store.hasAudio(for: id) {
+                let log = DiagnosticsLog(url: store.diagnosticsURL(for: id), continuing: true)
+                defer { log.close() }
+                lines = try await LateWords.write(meeting, from: audio, names: vocabulary.terms,
+                                                  candidates: TranscriptionSpeed.saved.modelCandidates,
+                                                  model: makeSpeechModel(), log: log)
+            }
+            store.update(id) {
+                if !lines.isEmpty { $0.lines = lines }
+                $0.unwritten = nil
+            }
+            if !lines.isEmpty, entitlements.allows(.speakerSplit) {
+                Task { _ = await SpeakerLabeler.identify(meetingID: id, store: store) }
+            }
+            return nil
+        } catch {
+            return "The speech model couldn’t be loaded, so this recording has no text yet. Its sound is saved. "
+                + error.localizedDescription.replacingOccurrences(of: "\n", with: " ")
+        }
     }
 
     // MARK: - Notes
