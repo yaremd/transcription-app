@@ -6,9 +6,8 @@ import Foundation
 /// The sound goes the way it went while it was recorded, cut into utterances
 /// at the same pauses, through the same model and into the same conversation,
 /// so the meeting reads as if its words had come in time. `TranscriptPolisher`
-/// is not that. It takes half a minute of one side at a time, and a side that
-/// is quiet at first, as in most conversations, comes out as one long line
-/// from the very beginning, ahead of what it answers.
+/// is not that: it looks for the talk in its own way, takes up to half a minute
+/// of one side at a time and makes lines of its own from it.
 enum LateWords {
     /// No lines when nothing could be made out.
     static func write(_ meeting: Meeting, from audio: (mic: URL?, system: URL?), names: [String],

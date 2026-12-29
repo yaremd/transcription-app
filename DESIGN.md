@@ -58,6 +58,8 @@ need two green buttons, one of them isn't the next step.
   To do is the other half: every open step of yours, under its meeting. The magnifier (⌘F) turns the list into the
   answers, with the line that matched, and folders, people and tags narrow it (`NarrowMenu`). `HomeList` works out
   all of it and draws nothing, so it is tested directly.
+  A recording made elsewhere (Voice Memos) is dropped anywhere on the window, or opened with ⌘O, and becomes a meeting
+  on the day it was recorded (`AudioImport`).
 - **A meeting ahead**: its name, when and who, and a page to type what you want to bring up. It becomes the top of the
   notes.
 - **The live page** (`LivePage`): a page to type on. What was said is on the other half, and keeps up with the talk

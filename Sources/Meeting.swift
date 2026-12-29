@@ -16,6 +16,15 @@ struct StoredLine: Codable, Identifiable, Hashable {
     /// audio has been through speaker identification. nil until then, and
     /// always nil for "You" — the mic needs no telling apart.
     var voice: String? = nil
+    /// How sure Whisper was of the words, where they came from the saved
+    /// sound: the mean log of their probability. About -0.2 for a voice at the
+    /// microphone. nil for a line written during the meeting.
+    var clarity: Double? = nil
+
+    /// Whether it is any use to go by. Of the words Whisper was less sure of
+    /// than this, four in five had never been said, and in recordings that can
+    /// be made out there are none of them (2026-12-29, on invented talk).
+    var isClear: Bool { clarity.map { $0 > -0.8 } ?? true }
 }
 
 /// One timestamped block of the user's own notes. `at` anchors it to the
@@ -122,6 +131,9 @@ struct Meeting: Codable, Identifiable, Hashable {
     /// Screen captures the user took during the meeting, each read into text
     /// (see `ScreenFrame`). nil for meetings without any.
     var frames: [ScreenFrame]? = nil
+    /// The name of the file this came from, for a recording made somewhere
+    /// else (`AudioImport`). nil for everything Seal recorded itself.
+    var importedFrom: String? = nil
     /// Something was said that isn't in `lines` yet: the recording ended, or
     /// was cut off, before the speech model was ready for it. It is still in
     /// the saved sound, and is written down from there if nobody is waiting
@@ -137,6 +149,34 @@ struct Meeting: Codable, Identifiable, Hashable {
 }
 
 extension Meeting {
+    /// How sure Whisper was of the words on the whole, 0 being certain. Lines
+    /// written during a meeting say nothing about it and count as certain.
+    private var clarity: Double {
+        lines.reduce(0) { $0 + ($1.clarity ?? 0) * Double($1.text.count) } / Double(max(1, letters))
+    }
+
+    private var letters: Int { lines.reduce(0) { $0 + $1.text.count } }
+
+    /// So well that a word said once can be relied on: nine in ten are right.
+    var isHeardWell: Bool { clarity > -0.25 }
+
+    /// Said too far from the microphone, or in too much noise: four words in
+    /// ten are wrong, or more. Enough to tell what the talk was about, not
+    /// what was agreed.
+    var isHardToHear: Bool { clarity < -0.5 }
+
+    /// Most of it can't be made out. Notes of the little that is left are
+    /// made up, down to the title.
+    var isMostlyLost: Bool { heardClearly.letters * 2 < letters }
+
+    /// The meeting as whatever is written from it should know it: without the
+    /// lines that are mostly wrong. What the model can't make out, it makes up.
+    var heardClearly: Meeting {
+        var meeting = self
+        meeting.lines = lines.filter(\.isClear)
+        return meeting
+    }
+
     /// The transcript rendered as "Speaker: text" lines — for copying and
     /// export. Far-side lines carry their identified voice when one is known.
     var transcriptText: String {
@@ -190,7 +230,9 @@ extension Meeting {
     /// Transcript text for AI prompts: You/Others keep their baked-in
     /// semantics, far-side lines are labeled by voice (S1, S2, …) when it is
     /// known, and a participants header maps every label to a real name the
-    /// user (or the name suggester) has provided.
+    /// user (or the name suggester) has provided. A voice nobody has named
+    /// goes by what the page calls it ("Speaker 2"), since that is also what
+    /// the notes will call them.
     var aiTranscript: String { aiTranscript(userName: nil) }
 
     /// `aiTranscript` with the app's user named: when the meeting has no
@@ -198,8 +240,12 @@ extension Meeting {
     /// carries it, so the notes can say "Dmytro will…" instead of talking
     /// about "the user".
     func aiTranscript(userName: String?) -> String {
+        let named = Set((speakerNames ?? [:]).filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }.keys)
         let body = Self.interleaved(
-            speech: lines.map { (at: $0.at, text: "\($0.voice ?? $0.speaker): \($0.text)") },
+            speech: lines.map { line in
+                let label = line.voice.map { named.contains($0) ? $0 : displayLabel(for: line) } ?? line.speaker
+                return (at: line.at, text: "\(label): \(line.text)")
+            },
             frames: frames ?? []
         ).joined(separator: "\n")
         var header: [String] = []
@@ -273,11 +319,14 @@ extension Meeting {
     /// The "PARTICIPANTS: You = Dmytro; S1 = Daniel" header the prompts carry —
     /// every label the user (or the name suggester) has put a name to, plus
     /// the user's own name from Settings when the meeting has none for "You".
+    /// Only where some line is theirs, though: told of a "You" who never
+    /// speaks, as in a recording made elsewhere, the model gives that name to
+    /// one of the voices, and the voice's tasks with it.
     /// nil when nobody is named.
     func aiParticipants(userName: String?) -> String? {
         var names = (speakerNames ?? [:])
             .filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
-        if names["You"] == nil,
+        if names["You"] == nil, lines.contains(where: { $0.speaker == "You" }),
            let userName = userName?.trimmingCharacters(in: .whitespaces), !userName.isEmpty {
             names["You"] = userName
         }
@@ -322,6 +371,7 @@ extension Meeting {
         if !trimmed.isEmpty && trimmed != Meeting.defaultTitle { return title }
         let p = preview
         if !p.isEmpty { return p }
+        if let importedFrom, !importedFrom.isEmpty { return importedFrom }
         return trimmed.isEmpty ? Meeting.defaultTitle : title
     }
 

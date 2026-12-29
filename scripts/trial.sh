@@ -3,10 +3,15 @@
 # bundle id, settings and a library of its own (see DemoMode), so it can be open
 # next to the installed Seal without reaching its meetings or its keychain.
 #
-#   scripts/trial.sh <folder to put it in>
+#   scripts/trial.sh <folder to put it in> [<name> <bundle id>]
 #
 # Its library is ~/Library/Application Support/Seal Simple. To be rid of it,
 # throw that folder and the app away.
+#
+# Two copies can be on one Mac when each has a name and an id of its own. The
+# library then goes by that name:
+#
+#   scripts/trial.sh /Applications "Seal Import" com.yarem.Seal.importtry
 #
 # DERIVED (build folder) and PACKAGES (checked-out packages) can be set to reuse
 # what is already there. Without Xcode's Metal Toolchain the compiled shaders
@@ -16,7 +21,13 @@ set -e
 cd "${0:a:h}/.."
 out=${1:?where should it go?}
 derived=${DERIVED:-$PWD/.derived/trial}
-id=com.yarem.Seal.try
+name=${2:-Seal Simple}
+id=${3:-com.yarem.Seal.try}
+# The library and the settings follow from these two, so neither may be the
+# installed Seal's, and a second copy may not share either with the first.
+[[ $name == "Seal "[^[:space:]]* && $name != */* ]] || { echo "The name has to be like \"Seal Import\"."; exit 1; }
+[[ $id == com.yarem.Seal.?* ]] || { echo "The bundle id has to be like com.yarem.Seal.importtry."; exit 1; }
+[[ $# -ne 2 ]] || { echo "A copy with a name of its own needs a bundle id of its own too."; exit 1; }
 team=S4M9R72TXR
 inside=Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib
 
@@ -37,14 +48,14 @@ nice -n 5 xcodebuild -project LocalScribe.xcodeproj -scheme LocalScribe -configu
   build > $derived/trial.log 2>&1 || true
 grep -q "BUILD SUCCEEDED" $derived/trial.log || { grep "error:" $derived/trial.log | sort -u | head; echo "It didn't build: $derived/trial.log"; exit 1; }
 
-app="$out/Seal Simple.app"
+app="$out/$name.app"
 mkdir -p "$out" && rm -rf "$app" && ditto $derived/Build/Products/Release/Seal.app "$app"
 if [ -n "$shaders" ]; then mkdir -p "$app/${inside:h}" && cp $shaders "$app/$inside"; fi
-for pair in "CFBundleIdentifier $id" "CFBundleName Seal Simple"; do
+for pair in "CFBundleIdentifier $id" "CFBundleName $name"; do
   /usr/libexec/PlistBuddy -c "Set :${pair%% *} ${pair#* }" "$app/Contents/Info.plist"
 done
-/usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Seal Simple" "$app/Contents/Info.plist" 2>/dev/null \
-  || /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Seal Simple" "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string $name" "$app/Contents/Info.plist" 2>/dev/null \
+  || /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $name" "$app/Contents/Info.plist"
 
 # Signed inside out, the way macOS checks it, so its permissions stay with it.
 # SIGN=- signs without a certificate, for a machine that has none (GitHub's).

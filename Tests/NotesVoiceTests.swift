@@ -30,6 +30,30 @@ final class NotesVoiceTests: XCTestCase {
         XCTAssertEqual(m.aiParticipants(userName: "Dmytro"), "PARTICIPANTS: Others = Daniel; You = Dima")
     }
 
+    /// No line of a recording made elsewhere is "You". Told that You = Dmytro
+    /// all the same, the model put Dmytro in the notes for one of the voices.
+    func testTheNameFromSettingsStaysOutWhereNoLineIsYours() {
+        var m = meeting()
+        m.lines = [StoredLine(speaker: "Others", text: "Who prints the program?", voice: "S1"),
+                   StoredLine(speaker: "Others", text: "I will, tomorrow.", voice: "S2")]
+        XCTAssertNil(m.aiParticipants(userName: "Dmytro"))
+        XCTAssertFalse(m.aiTranscript(userName: "Dmytro").contains("Dmytro"))
+        m.speakerNames = ["S2": "Daniel"]
+        XCTAssertEqual(m.aiParticipants(userName: "Dmytro"), "PARTICIPANTS: S2 = Daniel")
+    }
+
+    /// The notes call somebody without a name by the label they had in the
+    /// transcript, so that has to be the page's own. With the inner one the
+    /// notes read "S1 and S2 discussed…".
+    func testAVoiceWithoutANameGoesByWhatThePageCallsIt() {
+        var m = meeting()
+        m.lines = [StoredLine(speaker: "Others", text: "Who prints the program?", voice: "S1"),
+                   StoredLine(speaker: "Others", text: "I will, tomorrow.", voice: "S2")]
+        XCTAssertEqual(m.aiTranscript, "Speaker 1: Who prints the program?\nSpeaker 2: I will, tomorrow.")
+        m.speakerNames = ["S1": " ", "S2": "Daniel"]
+        XCTAssertEqual(m.aiTranscript, "PARTICIPANTS: S2 = Daniel\n\nSpeaker 1: Who prints the program?\nS2: I will, tomorrow.")
+    }
+
     func testNoNamesMeansNoHeader() {
         let m = meeting()
         XCTAssertNil(m.aiParticipants(userName: "   "))
@@ -60,6 +84,18 @@ final class NotesVoiceTests: XCTestCase {
             .contains("a greeting to Dana and Marcus, "))
         XCTAssertTrue(writer.followUpPrompt(sender: "Nora", names: [], language: "English")
             .contains("a greeting that names nobody"))
+    }
+
+    /// Told to write "You" for the user where no line is theirs, the model
+    /// put somebody else's task on the user's own list.
+    func testStepsSayNothingOfYouWhereNoLineIsYours() {
+        let writer = NotesGenerator()
+        XCTAssertTrue(writer.stepsPrompt(language: "English")
+            .contains("Write \"You\" for the app's user, whose lines are labeled \"You\", even when their name is known. "
+                      + "For anyone else use the name the transcript has for them. If nobody"))
+        let without = writer.stepsPrompt(language: "English", youSpeak: false)
+        XCTAssertFalse(without.contains("You"))
+        XCTAssertTrue(without.contains("starting with a verb. Use the name the transcript has for them. If nobody"))
     }
 
     func testNoneIsNoStep() {

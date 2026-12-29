@@ -133,6 +133,7 @@ private struct MeetingList: View {
                         trailing: meeting.startsIn(now)) { go(.ahead(meeting)) }
             }
             LiveRow(monitor: monitor) { go(.live) }
+            BringingLine()
             ForEach(today?.meetings ?? []) { meeting in
                 row(meeting, folders: folders)
             }
@@ -226,6 +227,17 @@ private struct LiveRow: View {
     }
 }
 
+/// A recording from elsewhere on its way into the list.
+private struct BringingLine: View {
+    @EnvironmentObject private var jobs: MeetingJobs
+
+    var body: some View {
+        if let name = jobs.bringing {
+            ProgressLine(text: "Importing “\(name)”").padding(.vertical, 8)
+        }
+    }
+}
+
 /// A row's own menu: file it, or delete it.
 struct MeetingRowMenu: View {
     let meeting: Meeting
@@ -260,7 +272,7 @@ private struct EmptyLibrary: View {
         if !monitor.isRunning {
             VStack(spacing: 14) {
                 SleepingSeal(width: 150)
-                Text("Press Record when your next meeting starts. Its notes will be here.")
+                Text("Press Record when your next meeting starts. Its notes will be here. You can also drop in a recording from your phone.")
                     .font(Theme.docBody)
                     .lineSpacing(Theme.docLineSpacing)
                     .foregroundStyle(.secondary)

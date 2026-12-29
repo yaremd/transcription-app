@@ -28,6 +28,25 @@ final class MeetingJobs: ObservableObject {
         let templateID: String?
     }
 
+    /// The file whose sound is being copied into the library right now.
+    @Published private(set) var bringing: String?
+    /// A file that couldn't be brought in. The window says so once.
+    @Published var importProblem: ImportProblem?
+    /// A recording that just became a meeting, for the window to open.
+    @Published var imported: UUID?
+
+    struct ImportProblem: Equatable {
+        let name: String
+        let reason: String
+    }
+
+    /// Imports go one after another: each takes the speech model for minutes.
+    private var copying: Task<Void, Never>?
+    private var hearing: Task<Void, Never>?
+    /// Imported meetings that were listened to since launch, so one with
+    /// nothing in it isn't listened to again on every visit.
+    private var heard: Set<UUID> = []
+
     private let store: MeetingStore
     private let settings: AppSettings
     private let vocabulary: VocabularyStore
@@ -71,8 +90,12 @@ final class MeetingJobs: ObservableObject {
     /// meeting that was only just stopped may still be waiting for its last
     /// words, and the notes wait with it.
     func attend(to id: UUID, after lastWords: Task<Void, Never>? = nil) {
-        guard !staged, let meeting = meeting(id) else { return }
-        if meeting.unwritten == true {
+        // An import writes its own notes, once the voices are known.
+        guard !staged, let meeting = meeting(id), meeting.importedFrom == nil || !isRunning(.transcript, for: id) else { return }
+        if meeting.importedFrom != nil, meeting.lines.isEmpty, !heard.contains(id), store.hasAudio(for: id) {
+            // Seal was quit before it got to the end of this one.
+            hear(id)
+        } else if meeting.unwritten == true {
             opened.insert(id)
             Task { await getWords(of: id, after: lastWords) }
         } else if meeting.hasNotes || meeting.generatedNotes != nil {
@@ -161,21 +184,27 @@ final class MeetingJobs: ObservableObject {
     /// Writes the meeting's notes from its transcript and your own lines, in
     /// the shape of a template. They appear on the page as they are written.
     /// The first time, the next steps are looked for right after.
-    func write(_ id: UUID, as templateID: String? = nil, after lastWords: Task<Void, Never>? = nil) {
-        guard !staged, let meeting = meeting(id), !meeting.lines.isEmpty, !isWriting(id) else { return }
+    @discardableResult
+    func write(_ id: UUID, as templateID: String? = nil, after lastWords: Task<Void, Never>? = nil) -> Task<Void, Never>? {
+        guard !staged, let meeting = meeting(id), !meeting.lines.isEmpty, !isWriting(id) else { return nil }
         begin(.notes, id)
         writing[id] = ""
-        Task {
+        return Task {
             await lastWords?.value
             let meeting = self.meeting(id) ?? meeting
             let firstTime = meeting.generatedNotes == nil && !meeting.hasNotes
             let chosen = templateID ?? meeting.templateID ?? NotesTemplate.general.id
-            let transcript = meeting.aiTranscript(userName: settings.userName)
+            let transcript = meeting.heardClearly.aiTranscript(userName: settings.userName)
             let yours = meeting.notesForAI, hint = hint(for: meeting), backend = settings.notesBackend
+            guard !meeting.isMostlyLost || !yours.isEmpty else {
+                end(.notes, id, problem: "Too little of this recording can be made out to write notes from it.")
+                writing[id] = nil
+                return
+            }
             do {
                 let text = try await generator.generate(
                     transcript: transcript, userNotes: yours, template: NotesTemplate.byID(chosen),
-                    languageHint: hint, backend: backend,
+                    languageHint: hint, hardToHear: meeting.isHardToHear, backend: backend,
                     onPartial: { partial in
                         Task { @MainActor in
                             if self.isRunning(.notes, for: id) { self.writing[id] = partial }
@@ -188,7 +217,8 @@ final class MeetingJobs: ObservableObject {
                     $0.templateID = chosen
                 }
                 end(.notes, id)
-                if firstTime { findSteps(id) }
+                // Asked for tasks, the model finds some in any text at all.
+                if firstTime, !meeting.isHardToHear { findSteps(id) }
                 catchUp(id)
             } catch {
                 end(.notes, id, problem: error.localizedDescription)
@@ -202,7 +232,7 @@ final class MeetingJobs: ObservableObject {
         guard entitlements.allows(.reshapeSummary) else { return entitlements.requestUpgrade(for: .reshapeSummary) }
         guard !staged, let meeting = meeting(id), meeting.hasNotes, !isWriting(id) else { return }
         begin(.rewrite, id)
-        let transcript = meeting.aiTranscript(userName: settings.userName)
+        let transcript = meeting.heardClearly.aiTranscript(userName: settings.userName)
         let hint = hint(for: meeting), backend = settings.notesBackend
         Task {
             do {
@@ -248,12 +278,12 @@ final class MeetingJobs: ObservableObject {
         guard entitlements.allows(.actionTracking) else { return }
         guard !staged, let meeting = meeting(id), !meeting.lines.isEmpty, !isRunning(.steps, for: id) else { return }
         begin(.steps, id)
-        let transcript = meeting.namedTranscript
+        let transcript = meeting.heardClearly.namedTranscript
         let hint = hint(for: meeting), backend = settings.notesBackend
         Task {
             do {
-                let found = try await generator.extractActionItems(transcript: transcript, notes: meeting.notes,
-                                                                   languageHint: hint, backend: backend)
+                let found = try await generator.extractActionItems(transcript: transcript, notes: meeting.notes, languageHint: hint,
+                                                                   hardToHear: meeting.isHardToHear, backend: backend)
                 store.update(id) { $0.addSteps(found, userName: self.settings.userName) }
                 end(.steps, id)
             } catch {
@@ -266,7 +296,7 @@ final class MeetingJobs: ObservableObject {
         guard entitlements.allows(.followUpDraft) else { return entitlements.requestUpgrade(for: .followUpDraft) }
         guard !staged, let meeting = meeting(id), !meeting.lines.isEmpty, !isRunning(.followUp, for: id) else { return }
         begin(.followUp, id)
-        let transcript = meeting.namedTranscript
+        let transcript = meeting.heardClearly.namedTranscript
         let sender = meeting.speakerNames?["You"] ?? settings.userName
         let names = HomeList.people(in: meeting, userName: settings.userName)
         let hint = hint(for: meeting), backend = settings.notesBackend
@@ -286,6 +316,100 @@ final class MeetingJobs: ObservableObject {
         problems[id]?[.followUp] = nil
     }
 
+    // MARK: - Recordings from elsewhere
+
+    /// Makes a meeting of each file: its sound is copied into the library, and
+    /// from there it goes the way of any other meeting, transcript, voices,
+    /// notes and all. `temporary` files are ours to remove afterwards.
+    func importRecordings(_ files: [URL], temporary: Bool = false) {
+        guard !staged else { return }
+        let previous = copying
+        copying = Task {
+            await previous?.value
+            for file in files {
+                await bringIn(file)
+                if temporary { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            }
+        }
+    }
+
+    private func bringIn(_ file: URL) async {
+        let name = file.deletingPathExtension().lastPathComponent
+        guard AudioImport.isRecording(file) else {
+            importProblem = ImportProblem(name: name, reason: "Seal can import audio and video recordings.")
+            return
+        }
+        bringing = name
+        defer { bringing = nil }
+        let id = UUID()
+        do {
+            // One stream with everybody in it is what the far side of a call
+            // is too, so that is where it goes.
+            let copy = try await AudioImport.copySound(of: file, to: store.audioURL(for: id, stream: "system"))
+            let language = SealAppDelegate.monitor?.language ?? .auto
+            var meeting = Meeting(id: id, title: AudioImport.givenName(file) ?? Meeting.defaultTitle,
+                                  date: copy.recordedAt, duration: copy.duration, language: language.rawValue,
+                                  lines: [], notes: "")
+            meeting.importedFrom = name
+            store.save(meeting)
+            imported = id
+            hear(id)
+        } catch {
+            store.deleteAudio(for: id)
+            importProblem = ImportProblem(name: name, reason: error.localizedDescription)
+        }
+    }
+
+    /// Makes the first transcript of an imported recording, then its notes.
+    func hear(_ id: UUID) {
+        guard !staged, !isRunning(.transcript, for: id) else { return }
+        heard.insert(id)
+        begin(.transcript, id)
+        let previous = hearing
+        hearing = Task {
+            await previous?.value
+            // A meeting being recorded needs the speech model more, and still
+            // does after Stop, until its last words are written down.
+            while SealAppDelegate.monitor?.needsSpeechModel == true { try? await Task.sleep(nanoseconds: 2_000_000_000) }
+            guard let meeting = self.meeting(id) else { return end(.transcript, id) }
+            let turns = await turns(in: meeting)
+            do {
+                let lines = try await TranscriptPolisher().polish(
+                    meeting: meeting, micURL: nil, systemURL: store.existingAudioURLs(for: id).system,
+                    vocabulary: vocabulary.terms, models: TranscriptionSpeed.saved.modelCandidates,
+                    voices: turns?.map { $0.start..<$0.end })
+                guard self.meeting(id) != nil else { return end(.transcript, id) }   // deleted meanwhile
+                store.update(id) { $0.lines = lines }
+            } catch {
+                return end(.transcript, id, problem: error.localizedDescription)
+            }
+            if entitlements.allows(.speakerSplit) { _ = await SpeakerLabeler.identify(meetingID: id, store: store, turns: turns) }
+            joinTurns(id)
+            end(.transcript, id)
+            if !settings.keepAudio {
+                store.deleteAudio(for: id)
+                store.audioDidChange()
+            }
+            await write(id)?.value
+        }
+    }
+
+    /// Who talks when in a recording made elsewhere. Found out before the
+    /// words, because a room is full of other sounds, and Whisper hears words
+    /// in all of them. The sides of a call are quiet between words, so there
+    /// the loudness tells enough. nil as well when it can't be found out, or
+    /// nobody is found: a voice may still be there, too faint for this.
+    private func turns(in meeting: Meeting) async -> [SpeakerTurn]? {
+        guard meeting.importedFrom != nil, let sound = store.existingAudioURLs(for: meeting.id).system,
+              let turns = try? await SpeakerLabeler.turns(inSystemAudioAt: sound), !turns.isEmpty else { return nil }
+        return turns
+    }
+
+    private func joinTurns(_ id: UUID) {
+        guard meeting(id)?.importedFrom != nil else { return }
+        store.update(id) { $0.lines = Meeting.joiningTurns($0.lines) }
+    }
+
     // MARK: - The transcript
 
     /// Listens to the saved audio again with the accurate model and replaces
@@ -296,9 +420,11 @@ final class MeetingJobs: ObservableObject {
         begin(.transcript, id)
         let audio = store.existingAudioURLs(for: id), terms = vocabulary.terms
         Task {
+            let turns = await turns(in: meeting)
             do {
                 let lines = try await TranscriptPolisher().polish(meeting: meeting, micURL: audio.mic,
-                                                                  systemURL: audio.system, vocabulary: terms)
+                                                                  systemURL: audio.system, vocabulary: terms,
+                                                                  voices: turns?.map { $0.start..<$0.end })
                 guard !lines.isEmpty else {
                     end(.transcript, id, problem: "Nothing could be made out this time, so the transcript is as it was.")
                     return
@@ -306,7 +432,8 @@ final class MeetingJobs: ObservableObject {
                 store.update(id) { $0.lines = lines }
                 end(.transcript, id)
                 // The new lines have no voices yet.
-                _ = await SpeakerLabeler.identify(meetingID: id, store: store)
+                _ = await SpeakerLabeler.identify(meetingID: id, store: store, turns: turns)
+                joinTurns(id)
             } catch {
                 end(.transcript, id, problem: error.localizedDescription)
             }
@@ -335,14 +462,15 @@ final class MeetingJobs: ObservableObject {
     /// Asks the model who was talking, from how people introduce themselves
     /// and address each other. It proposes and never applies.
     private func suggestNames(_ id: UUID) {
-        guard let meeting = meeting(id), meeting.speakerNames == nil, !askedForNames.contains(id) else { return }
+        guard let meeting = meeting(id), meeting.speakerNames == nil, !meeting.isHardToHear,
+              !askedForNames.contains(id) else { return }
         let transcript = meeting.transcriptText
         guard transcript.count >= 80 else { return }
         askedForNames.insert(id)
         let backend = settings.notesBackend
         Task {
             guard let names = try? await generator.suggestSpeakerNames(transcript: transcript, userName: settings.userName,
-                                                                      backend: backend),
+                                                                      heardWell: meeting.isHeardWell, backend: backend),
                   !names.isEmpty, self.meeting(id)?.speakerNames == nil else { return }
             heardNames[id] = names
         }
@@ -362,8 +490,8 @@ final class MeetingJobs: ObservableObject {
     /// A meeting Stop couldn't name, for one because the model wasn't there
     /// yet. Only ever replaces the placeholder.
     private func suggestTitle(_ id: UUID) {
-        guard let meeting = meeting(id), meeting.isUnnamed, !askedForTitle.contains(id) else { return }
-        let transcript = meeting.aiTranscript(userName: settings.userName)
+        guard let meeting = meeting(id), meeting.isUnnamed, !meeting.isMostlyLost, !askedForTitle.contains(id) else { return }
+        let transcript = meeting.heardClearly.aiTranscript(userName: settings.userName)
         guard transcript.count >= 80 else { return }
         askedForTitle.insert(id)
         let hint = hint(for: meeting), backend = settings.notesBackend

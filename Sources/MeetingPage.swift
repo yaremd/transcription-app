@@ -253,13 +253,15 @@ struct MeetingPage: View {
 
     private var context: AskContext {
         let meeting = meeting, userName = settings.userName
+        // Late words, or a recording that is still being listened to.
+        let comesLater = meeting.unwritten == true || jobs.isRunning(.transcript, for: meeting.id)
         return AskContext(meetingID: meeting.id,
                           languageHint: TranscriptLanguage(rawValue: meeting.language)?.notesHint ?? "the same language as the transcript",
                           backend: settings.notesBackend, lines: { meeting.askLines },
                           transcriptText: { meeting.aiTranscript(userName: userName) },
                           participants: { meeting.aiParticipants(userName: userName) },
                           withoutLines: {
-                              meeting.unwritten == true ? "This meeting's text isn't written down yet. Ask again in a few minutes."
+                              comesLater ? "This meeting's text isn't written down yet. Ask again in a few minutes."
                                   : "There is no transcript here to answer from."
                           })
     }
@@ -465,10 +467,28 @@ private struct WriteUp: View {
                 WritingLine()
             } else if let problem = jobs.problem(.notes, for: id) {
                 ProblemLine(text: problem) { jobs.write(id) }
+            } else if meeting.lines.isEmpty, meeting.importedFrom != nil {
+                HearingLine(meeting: meeting, jobs: jobs)
             } else if !meeting.hasNotes, !meeting.lines.isEmpty, meeting.unwritten != true {
                 Button("Write the notes") { jobs.write(id) }
                     .buttonStyle(.word)
             }
+        }
+    }
+}
+
+/// Said on both halves of an imported recording until it has a transcript.
+private struct HearingLine: View {
+    let meeting: Meeting
+    @ObservedObject var jobs: MeetingJobs
+    @EnvironmentObject private var store: MeetingStore
+
+    var body: some View {
+        if jobs.isRunning(.transcript, for: meeting.id) {
+            ProgressLine(text: "Listening to the recording. A long one takes a few minutes.")
+        } else {
+            ProblemLine(text: jobs.problem(.transcript, for: meeting.id) ?? "This recording has no transcript yet.",
+                        again: store.hasAudio(for: meeting.id) ? { jobs.hear(meeting.id) } : nil)
         }
     }
 }
@@ -701,7 +721,9 @@ private struct TranscriptHalf: View {
         let moments = TranscriptMoments(items: items, start: meeting.date, duration: meeting.duration)
         VStack(alignment: .leading, spacing: 24) {
             if naming { NamesPanel(meeting: meeting, jobs: jobs) { naming = false } }
-            if items.isEmpty {
+            if items.isEmpty, meeting.importedFrom != nil {
+                HearingLine(meeting: meeting, jobs: jobs)
+            } else if items.isEmpty {
                 Text(meeting.unwritten == true ? "What was said will appear here."
                      : store.hasAudio(for: meeting.id) ? "Seal couldn't make out any words in this one."
                      : "Nothing was recorded for this one.")
@@ -898,13 +920,19 @@ private struct JobNotices: View {
         if jobs.isRunning(.words, for: id) { return "Writing down what was said" }
         if jobs.isRunning(.rewrite, for: id) { return "Rewriting the notes" }
         if jobs.isRunning(.followUp, for: id) { return "Drafting a follow-up" }
-        if jobs.isRunning(.transcript, for: id) { return "Listening to the recording again" }
         if store.identifyingSpeakers.contains(id) { return "Telling the voices apart" }
+        if jobs.isRunning(.transcript, for: id), !pageSaysIt { return "Listening to the recording again" }
         return nil
+    }
+
+    /// An import that has no words yet: its page shows how the listening goes.
+    private var pageSaysIt: Bool {
+        store.meetings.contains { $0.id == id && $0.importedFrom != nil && $0.lines.isEmpty }
     }
 
     private var problem: (MeetingJobs.Job, String)? {
         for job in [MeetingJobs.Job.words, .rewrite, .followUp, .transcript, .speakers, .steps] {
+            if job == .transcript, pageSaysIt { continue }
             if let text = jobs.problem(job, for: id) { return (job, text) }
         }
         return nil
