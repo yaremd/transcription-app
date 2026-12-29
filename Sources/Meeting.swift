@@ -33,6 +33,12 @@ struct NoteBlock: Codable, Identifiable, Hashable {
     var id: UUID = UUID()
     var text: String
     var at: Date
+
+    /// Somebody put it there. Seal's own stars and empty lines are not that.
+    var isYours: Bool {
+        if case .flagged = NoteMark.parse(text) { return false }
+        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 }
 
 /// The lightweight formatting a note's text can carry, encoded in the text
@@ -128,6 +134,11 @@ struct Meeting: Codable, Identifiable, Hashable {
     /// The name of the file this came from, for a recording made somewhere
     /// else (`AudioImport`). nil for everything Seal recorded itself.
     var importedFrom: String? = nil
+    /// Something was said that isn't in `lines` yet: the recording ended, or
+    /// was cut off, before the speech model was ready for it. It is still in
+    /// the saved sound, and is written down from there if nobody is waiting
+    /// for it any more (`MeetingJobs.writeDown`). nil for every other meeting.
+    var unwritten: Bool? = nil
 
     /// The placeholder title for a meeting that hasn't been named yet. The
     /// date/time is shown separately in the UI, so the title's job is to say
@@ -342,6 +353,14 @@ extension Meeting {
 
     var hasNotes: Bool {
         !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Nothing in it that anybody would miss: nothing said, written or typed,
+    /// and nothing done with it since. A name and guests from the calendar
+    /// alone are not something.
+    var isBlank: Bool {
+        lines.isEmpty && !hasNotes && !yourLines.contains(where: \.isYours) && (isUnnamed || title == calendarTitle)
+            && folder == nil && (tags ?? []).isEmpty && (actionItems ?? []).isEmpty
     }
 
     /// The title to show in lists (sidebar, the action-items inbox): the real

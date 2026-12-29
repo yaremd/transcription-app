@@ -145,6 +145,7 @@ struct LibraryAlerts: ViewModifier {
             return "\(intro) What was said up to that moment is in your list. The last few seconds of each may be missing."
         }
         let minutes = max(1, Int((meeting.duration / 60).rounded()))
-        return "\(intro) The \(minutes) minutes up to that moment are in your list. The last few seconds may be missing."
+        let upToThen = minutes == 1 ? "The minute up to that moment is" : "The \(minutes) minutes up to that moment are"
+        return "\(intro) \(upToThen) in your list. The last few seconds may be missing."
     }
 }

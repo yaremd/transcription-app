@@ -281,6 +281,12 @@ final class MeetingStore: ObservableObject {
         return urls.mic != nil || urls.system != nil
     }
 
+    /// Whether a recording is still only in its working files, because there
+    /// was no room to put it into its final ones. Every launch tries again.
+    func hasUnfinishedAudio(for id: UUID) -> Bool {
+        ["mic", "system"].contains { FileManager.default.fileExists(atPath: recordingAudioURL(for: id, stream: $0).path) }
+    }
+
     func deleteAudio(for id: UUID) {
         let fm = FileManager.default
         for stream in ["mic", "system"] {

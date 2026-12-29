@@ -37,6 +37,11 @@ struct ProblemReport {
         var namesCorrected = 0
         var decodeSecondsMax = 0.0
         var queueSecondsMax = 0.0                  // longest an utterance waited its turn
+        /// How long after the start of the recording the speech model was
+        /// ready, and how often it failed to load. Until then every utterance
+        /// waits, and `queueSecondsMax` says so too.
+        var modelReadySeconds: Double?
+        var modelErrors = 0
         var decodeErrors = 0
         var stalls = 0
         var truncated = false
@@ -75,6 +80,8 @@ struct ProblemReport {
             let line = String(raw)
             if line.contains("--- diagnostics truncated") { d.truncated = true; continue }
             if line.contains("recovered at launch") { d.recovered = true; continue }
+            if let seconds = double(in: line, after: " speech model ready after ") { d.modelReadySeconds = seconds; continue }
+            if line.contains(" speech model ERROR: ") { d.modelErrors += 1; continue }
             if line.contains(" mic ERROR: ") || line.contains(" call audio ERROR: ") { d.captureErrors += 1; continue }
             if let reason = value(in: line, after: " screen: unreadable picture, ", upTo: ":") {
                 d.unreadPictures += 1
@@ -204,6 +211,10 @@ struct ProblemReport {
             if d.namesCorrected > 0 { out += pair("Names corrected", "\(d.namesCorrected)") }
             out += pair("Slowest decode", String(format: "%.1fs (longest queue wait %.1fs)",
                                                  d.decodeSecondsMax, d.queueSecondsMax))
+            if d.modelReadySeconds != nil || d.modelErrors > 0 {
+                out += pair("Speech model", (d.modelReadySeconds.map { String(format: "ready after %.1fs", $0) } ?? "never ready")
+                            + (d.modelErrors > 0 ? ", failed to load \(d.modelErrors)×" : ""))
+            }
             let trouble = [d.decodeErrors > 0 ? "\(d.decodeErrors) decode errors" : nil,
                            d.stalls > 0 ? "\(d.stalls) stalls" : nil].compactMap { $0 }
             out += pair("Errors", trouble.isEmpty ? "none" : trouble.joined(separator: ", "))
