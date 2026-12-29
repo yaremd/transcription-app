@@ -145,6 +145,19 @@ Monetization is off (`Monetization.enabled` in Entitlements.swift): every featur
 - **Early-bird ends**: change plan 61232 to $59 in Freemius, then update
   `Pricing.earlyBird` and the site's price block in the same release.
 
+## Try a change before it ships
+
+Every pull request that touches the app gets a copy to try, built on GitHub's
+Macs (`.github/workflows/trial.yml`): open the PR's **Copy to try** check, and
+the download is on its summary page. For a branch without a PR, run the same
+workflow by hand from the Actions tab.
+
+It is the copy `scripts/trial.sh` makes, with a library of its own beside the
+installed Seal's. No signing key is on GitHub, so it isn't signed with the
+Developer ID: macOS blocks the first launch until **System Settings → Privacy &
+Security → Open Anyway**, and asks for the microphone and the rest again with
+every new copy. Releases are still built and signed on the Mac, as above.
+
 ## Put the download page online (GitHub Pages)  **[you, one time]**
 
 In your repo on github.com: **Settings → Pages → Source: Deploy from a branch →
