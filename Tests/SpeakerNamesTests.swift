@@ -72,7 +72,18 @@ final class SpeakerNamesTests: XCTestCase {
     }
 
     func testAVoiceIsCalledWhatThePageCallsIt() {
-        XCTAssertEqual(NotesGenerator.withPageLabels("- Спикер 1 запитав спікера 2. Наш спікер ще говорив 2 години."),
+        XCTAssertEqual(NotesGenerator.withPageLabels("- Спикер 1 запитав спікера 2. Наш спікер ще говорив 2 години.", asked: "Speaker 1: Привіт."),
                        "- Speaker 1 запитав Speaker 2. Наш спікер ще говорив 2 години.")
+    }
+
+    /// What the notes model made of "Speaker 1" on 2026-12-29, throughout the
+    /// notes of an invented talk about a bicycle.
+    func testAVoiceIsNotAPageUnlessSomebodySpokeOfPages() {
+        let notes = "Сторінка 1 порадила сторінці 2 купити шолом. Лишилося 2 сторінки."
+        XCTAssertEqual(NotesGenerator.withPageLabels(notes, asked: "Speaker 1: Купи шолом з обох сторін ринку.\nSpeaker 2: Добре."),
+                       "Speaker 1 порадила Speaker 2 купити шолом. Лишилося 2 сторінки.")
+        for said in ["Відкрий сторінку 2.", "На Сторінці 2 помилка.", "Там п'ять сторінок."] {
+            XCTAssertEqual(NotesGenerator.withPageLabels(notes, asked: "Speaker 1: " + said), notes)
+        }
     }
 }

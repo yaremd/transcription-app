@@ -343,13 +343,17 @@ final class NotesGenerator {
         case let .cloudOpenAICompatible(baseURL, apiKey, model):
             try await sendOpenAICompatible(baseURL: baseURL, apiKey: apiKey, model: model, system: system, user: user)
         }
-        return Self.withPageLabels(answer)
+        return Self.withPageLabels(answer, asked: user)
     }
 
     /// In Ukrainian notes "Speaker 1" comes back as "Спикер 1" now and then:
-    /// the Russian word, and not what the page calls that voice.
-    static func withPageLabels(_ answer: String) -> String {
-        answer.replacingOccurrences(of: #"\b[Сс]п[иі]кер\p{L}* (?=\d)"#, with: "Speaker ", options: .regularExpression)
+    /// the Russian word, and not what the page calls that voice. Or as
+    /// "Сторінка 1", which is a page of a book. That is only taken for a voice
+    /// where the meeting itself (`asked`) never mentions a page.
+    static func withPageLabels(_ answer: String, asked: String) -> String {
+        let aboutPages = asked.range(of: #"сторін(к|ц|ок)"#, options: [.regularExpression, .caseInsensitive]) != nil
+        let words = aboutPages ? "п[иі]кер" : "(?:п[иі]кер|торінк|торінц)"
+        return answer.replacingOccurrences(of: #"\b[Сс]\#(words)\p{L}* (?=\d)"#, with: "Speaker ", options: .regularExpression)
     }
 
     // MARK: - Language
