@@ -7,7 +7,7 @@ safe-harbor). Decide before website copy.
 ## The plush seal (December 2026, in the app)
 
 A lime plush seal, no ears and no mouth: it hears everything and repeats nothing.
-Yarem's character, drawn from `plush/reference/`. It comes in three cuts:
+Yarem's character, drawn from `plush/reference/`, with the long fur Yarem chose on 29 December. It comes in three cuts:
 
 | Cut | Where | Source |
 | --- | --- | --- |
@@ -17,6 +17,8 @@ Yarem's character, drawn from `plush/reference/`. It comes in three cuts:
 
 - It answers a click where it is touched: nose, a sneeze; belly, a giggle; head, a nod; cheek, shyness; flipper,
   a wave. Five quick clicks, a spin. Asleep, it wakes with a start and dozes off again.
+- Its fur is long. Brush over it with the pointer and it gets ruffled; leave it alone and it shakes itself out.
+  Awake and left alone it hops, waves, scratches, wags and leans in to look.
 - During a recording it is never the live one: the graphics chip is for the words. At the screen's edge its fur
   ripples while somebody talks, from twelve small pictures.
 - It moves only in the window in front, and holds still under Reduce Motion.

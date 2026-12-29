@@ -3,6 +3,7 @@ import WebKit
 
 /// The seal, alive: it breathes, looks at the pointer, and answers a click.
 /// Where it is touched decides what it does: a sneeze, a giggle, a wave.
+/// Brushed with the pointer its fur gets ruffled, and it shakes itself out.
 ///
 /// It is drawn by `Support/Mascot/seal.js`, the same file the website can use,
 /// in a small clear web view that loads nothing and keeps nothing. The still
@@ -106,7 +107,7 @@ private struct SealCanvas: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             loaded = true
-            run("mascot.start('\(mood.rawValue)', \(fine ? "{ zoom: .84 }" : "{ shells: 16, detail: .5, shadow: false }"))")
+            run("mascot.start('\(mood.rawValue)', \(fine ? "{ zoom: .84, shells: 40, detail: .8, lively: true }" : "{ shells: 22, detail: .5, shadow: false }"))")
             if !going { run("mascot.go(false)") }
         }
 

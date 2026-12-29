@@ -48,8 +48,8 @@ const set = (name, one, two) => {
     const big = pose(size * 4, o, frames, level);
     return [1, 2].map(k => shrink(big, size * k * frames, size * k).toDataURL());
   }, [o, size, frames, level]);
-  const small = { shells: 16, detail: .5, shadow: false };
-  for (const mood of ['idle', 'sleep']) set(`Seal-${mood}`, ...await draw({ mode: mood, zoom: .84 }, 210));
+  const small = { shells: 22, detail: .5, shadow: false };
+  for (const mood of ['idle', 'sleep']) set(`Seal-${mood}`, ...await draw({ mode: mood, zoom: .84, shells: 40, detail: .8 }, 210));
   set('Seal-write', ...await draw({ mode: 'write', ...small }, 64));
   // At the edge it is a head and shoulders, a little closer.
   const edge = { zoom: 1.2, cy: .16, shadow: false, shells: 26 };
