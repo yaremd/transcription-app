@@ -28,6 +28,17 @@ final class SpeakerNamesTests: XCTestCase {
         XCTAssertEqual(names("Others: Dana", "Dana: Hello.\nYou: Hello."), [])
     }
 
+    /// "До речі" was heard as "Дов'ячи" across a noisy room, and Seal asked
+    /// whether that was somebody.
+    func testAMisheardWordIsNoName() {
+        let transcript = "Speaker 1: Дов'ячи, наша сусідка продає піаніно. Запитай у Тараса.\nSpeaker 2: Тарас уже знає."
+        func names(_ well: Bool) -> [String] {
+            NotesGenerator.farSideNames(in: "Others: Дов'ячи, Тарас", transcript: transcript, userName: "Alex", heardWell: well)
+        }
+        XCTAssertEqual(names(false), ["Тарас"])
+        XCTAssertEqual(names(true), ["Дов'ячи", "Тарас"])
+    }
+
     func testSeveralNames() {
         let transcript = "Others: Marcus is here too.\nYou: Hi Marcus, hi Dana, hi Priya."
         XCTAssertEqual(names("Others: Dana, Marcus and Priya", transcript), ["Dana", "Marcus", "Priya"])
@@ -58,5 +69,10 @@ final class SpeakerNamesTests: XCTestCase {
         XCTAssertEqual(HomeList.spoken(["Dana"]), "Dana")
         XCTAssertEqual(HomeList.spoken(["Dana", "Marcus"]), "Dana and Marcus")
         XCTAssertEqual(HomeList.spoken(["Dana", "Marcus", "Priya"]), "Dana, Marcus and Priya")
+    }
+
+    func testAVoiceIsCalledWhatThePageCallsIt() {
+        XCTAssertEqual(NotesGenerator.withPageLabels("- Спикер 1 запитав спікера 2. Наш спікер ще говорив 2 години."),
+                       "- Speaker 1 запитав Speaker 2. Наш спікер ще говорив 2 години.")
     }
 }

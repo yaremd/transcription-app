@@ -25,11 +25,12 @@ final class NotesGenerator {
                   userNotes: String,
                   template: NotesTemplate,
                   languageHint: String,
+                  hardToHear: Bool = false,
                   backend: NotesBackend,
                   onPartial: (@Sendable (String) -> Void)? = nil) async throws -> String {
         let language = Self.writeLanguage(hint: languageHint, transcript: transcript)
         let prompt = buildPrompt(transcript: transcript, userNotes: userNotes,
-                                 template: template, language: language)
+                                 template: template, language: language, hardToHear: hardToHear)
         let result = try await dispatch(system: prompt.system, user: prompt.user, backend: backend, onPartial: onPartial)
         // The small on-device model can occasionally leak a run of another
         // language's script into long notes; if that happens, regenerate once.
@@ -114,7 +115,7 @@ final class NotesGenerator {
     /// Reads the transcript for the names of the people on the far side, from
     /// how they introduce themselves and address each other. Empty when it
     /// doesn't give them away.
-    func suggestSpeakerNames(transcript: String, userName: String, backend: NotesBackend) async throws -> [String] {
+    func suggestSpeakerNames(transcript: String, userName: String, heardWell: Bool = true, backend: NotesBackend) async throws -> [String] {
         let system = """
         Identify the real names of the conversation participants from the transcript. \
         Lines labeled "You" are the app's user; lines labeled "Others" — or by voice as "S1", "S2", … — are everyone else on the call. \
@@ -125,29 +126,32 @@ final class NotesGenerator {
         Keep names spelled exactly as in the transcript.
         """
         let raw = try await dispatch(system: system, user: clippedForTitle(transcript), backend: backend)
-        return Self.farSideNames(in: raw, transcript: transcript, userName: userName)
+        return Self.farSideNames(in: raw, transcript: transcript, userName: userName, heardWell: heardWell)
     }
 
     /// The far side's names out of the model's answer: only those somebody
     /// said, and not your own. A small model that is asked for names would
     /// rather make one up than say it doesn't know ("Sarah", in a meeting
-    /// where nobody was called anything).
-    static func farSideNames(in answer: String, transcript: String, userName: String) -> [String] {
+    /// where nobody was called anything). Where the words themselves are in
+    /// doubt, one that looks like a name may be any word that was misheard
+    /// ("Дов'ячи" for "До речі"), so there a name has to be said twice.
+    static func farSideNames(in answer: String, transcript: String, userName: String, heardWell: Bool = true) -> [String] {
         let prefix = "others:"
         guard let line = answer.components(separatedBy: .newlines)
             .map({ $0.trimmingCharacters(in: .whitespaces) })
             .first(where: { $0.lowercased().hasPrefix(prefix) }) else { return [] }
-        let said = Set(transcript.components(separatedBy: .newlines).flatMap { line in
+        let said = transcript.components(separatedBy: .newlines).flatMap { line in
             // What was said, without who said it.
             words(in: line.firstIndex(of: ":").map { String(line[line.index(after: $0)...]) } ?? line)
                 .filter { $0.first?.isUppercase == true }
-        })
+        }
+        let enough = heardWell ? 1 : 2
         let names = String(line.dropFirst(prefix.count))
             .replacingOccurrences(of: " and ", with: ",")
             .components(separatedBy: CharacterSet(charactersIn: ",;&"))
             .map { name in
                 words(in: name).filter { word in
-                    word.first?.isUppercase == true && word != "UNKNOWN" && said.contains { isCalled(word, $0) }
+                    word.first?.isUppercase == true && word != "UNKNOWN" && said.filter { isCalled(word, $0) }.count >= enough
                 }.joined(separator: " ")
             }
             .filter { !$0.isEmpty && $0.count <= 40 }
@@ -277,10 +281,11 @@ final class NotesGenerator {
     }
 
     /// Extracts concrete action items from the meeting as a list of strings.
-    func extractActionItems(transcript: String, notes: String, languageHint: String, backend: NotesBackend) async throws -> [String] {
+    func extractActionItems(transcript: String, notes: String, languageHint: String, hardToHear: Bool = false,
+                            backend: NotesBackend) async throws -> [String] {
         let language = Self.writeLanguage(hint: languageHint, transcript: transcript)
         let youSpeak = transcript.hasPrefix("You: ") || transcript.contains("\nYou: ")
-        let system = stepsPrompt(language: language, youSpeak: youSpeak)
+        let system = stepsPrompt(language: language, youSpeak: youSpeak, hardToHear: hardToHear)
         var user = "TRANSCRIPT:\n\(transcript)"
         if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             user += "\n\nNOTES:\n\(notes)"
@@ -292,7 +297,7 @@ final class NotesGenerator {
     /// as a step, in meetings where nobody had said anything of the kind.
     /// Where no line is the user's, as in a recording made elsewhere, it says
     /// nothing of "You" either: somebody else's task came back as theirs.
-    func stepsPrompt(language: String, youSpeak: Bool = true) -> String {
+    func stepsPrompt(language: String, youSpeak: Bool = true, hardToHear: Bool = false) -> String {
         let you = "Write \"You\" for the app's user, whose lines are labeled \"You\", even when their name is known. For anyone else use"
         return """
         List the tasks that are left to do after this meeting: what somebody in the transcript said they \
@@ -303,6 +308,7 @@ final class NotesGenerator {
         starting with a verb. \
         \(youSpeak ? you : "Use") the name the transcript has for them. \
         If nobody took the task on, write it without a name. If there are no tasks, output exactly: NONE. \
+        \(hardToHear ? "The recording was hard to hear, so many words of the transcript are wrong. List a task only where the lines around it make plain what it is. " : "")\
         \(languageRule(language))
         """
     }
@@ -331,19 +337,30 @@ final class NotesGenerator {
 
     private func dispatch(system: String, user: String, backend: NotesBackend,
                           onPartial: (@Sendable (String) -> Void)? = nil) async throws -> String {
-        switch backend {
+        let answer = switch backend {
         case let .localEmbedded(model):
-            return try await sendEmbedded(model: model, system: system, user: user, onPartial: onPartial)
+            try await sendEmbedded(model: model, system: system, user: user, onPartial: onPartial)
         case let .cloudOpenAICompatible(baseURL, apiKey, model):
-            return try await sendOpenAICompatible(baseURL: baseURL, apiKey: apiKey, model: model, system: system, user: user)
+            try await sendOpenAICompatible(baseURL: baseURL, apiKey: apiKey, model: model, system: system, user: user)
         }
+        return Self.withPageLabels(answer)
+    }
+
+    /// In Ukrainian notes "Speaker 1" comes back as "Спикер 1" now and then:
+    /// the Russian word, and not what the page calls that voice.
+    static func withPageLabels(_ answer: String) -> String {
+        answer.replacingOccurrences(of: #"\b[Сс]п[иі]кер\p{L}* (?=\d)"#, with: "Speaker ", options: .regularExpression)
     }
 
     // MARK: - Language
 
     /// Languages the notes may be written in — the same ones the transcriber is
-    /// allowed to produce (see `TranscriptLanguage.allowedCodes`), plus Russian,
-    /// which its Ukrainian decodes can shade into.
+    /// allowed to produce (see `TranscriptLanguage.allowedCodes`).
+    ///
+    /// Russian was one of them until 2026-12-29, for the Ukrainian that Whisper
+    /// writes down in Russian when it hears badly. That is what it did: the
+    /// title, the notes and the next steps of a Ukrainian talk all came out in
+    /// Russian. Seal offers Ukrainian and English, so Cyrillic is Ukrainian.
     ///
     /// Constraining this is the whole point. Left free, `NLLanguageRecognizer`
     /// chooses from every language it knows, and on 2026-08-03 it read a
@@ -352,9 +369,9 @@ final class NotesGenerator {
     /// ("Stellar Edge", "Vasu", "ALVCA") and clipped, fragmentary speech is
     /// apparently very Scandinavian. The notes, the key points, the decisions
     /// and the meeting's title all came out in Swedish, a language nobody on
-    /// the call speaks. Restricted to the three languages the app can actually
+    /// the call speaks. Restricted to the languages the app can actually
     /// hear, the same transcript resolves to English at 1.00.
-    static let notesLanguages: Set<NLLanguage> = [.ukrainian, .english, .russian]
+    static let notesLanguages: Set<NLLanguage> = [.ukrainian, .english]
 
     /// The concrete language to write in. An explicit user choice (Ukrainian /
     /// English) is trusted as-is; the vague auto hint ("the same language as the
@@ -368,7 +385,6 @@ final class NotesGenerator {
         switch recognizer.dominantLanguage {
         case .ukrainian: return "Ukrainian"
         case .english: return "English"
-        case .russian: return "Russian"
         // Unreachable while the constraint holds, and if it ever stops holding
         // the right answer is "match the transcript", not a language picked out
         // of fifty that the meeting was never in.
@@ -402,8 +418,11 @@ final class NotesGenerator {
     /// transcript labels its speaker "You", and a model told that "You" is
     /// "the app's user" writes "The user discussed…" through every section.
     func buildPrompt(transcript: String, userNotes: String,
-                     template: NotesTemplate, language: String) -> (system: String, user: String) {
-        let sectionList = template.sections.map { "## \($0)" }.joined(separator: "\n")
+                     template: NotesTemplate, language: String, hardToHear: Bool = false) -> (system: String, user: String) {
+        // A place for decisions is a place the model fills. Your own notes are
+        // not in doubt, and a template you picked keeps its shape.
+        let onlyTheGist = hardToHear && userNotes.isEmpty && template.id == NotesTemplate.general.id
+        let sectionList = (onlyTheGist ? ["Summary"] : template.sections).map { "## \($0)" }.joined(separator: "\n")
 
         var system = """
         You are a meeting-notes assistant. You will receive a transcript of a spoken conversation. \
@@ -429,6 +448,16 @@ final class NotesGenerator {
             Where the transcript adds relevant detail the user didn't capture, include it — but never contradict the user's notes. \
             Lines marked "★ IMPORTANT" are moments the user explicitly starred: cover each one clearly in the notes. \
             Lines marked "[todo]" or "[done]" are tasks the user tracked — reflect them, with their state, wherever the notes cover actions.
+            """
+        }
+        if hardToHear {
+            system += """
+
+
+            This recording was hard to hear: many words of the transcript are wrong, and some lines mean nothing. \
+            Begin by saying in one short sentence that the recording was hard to hear and these notes may be wrong. \
+            Then write only what several lines make clear together, in general words, and leave out the rest. \
+            \(onlyTheGist ? "Two or three sentences on what was talked about are enough, without names, numbers, decisions or tasks." : "Report a decision only where somebody plainly agrees to it.")
             """
         }
         system += """

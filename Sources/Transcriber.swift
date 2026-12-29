@@ -1246,9 +1246,7 @@ actor Transcriber {
 
     private static func cleaned(_ raw: String) -> String {
         let text = SegmentQuality.stripped(raw)
-        let normalized = AudioMonitor.normalizedForEcho(text)
-        if normalized.isEmpty || SegmentQuality.hallucinationPhrases.contains(normalized) { return "" }
-        return text
+        return SegmentQuality.isEmptyTalk(text) ? "" : text
     }
 }
 
@@ -1297,11 +1295,58 @@ enum SegmentQuality {
         "спасибо за просмотр", "продолжение следует", "субтитры сделал dimatorzok",
     ]
 
-    /// Whisper wraps non-speech events in brackets: [музика], [applause], …
-    /// Strips those and normalizes whitespace.
+    /// Whether a line holds nothing but stock phrases, one or several in a
+    /// row, or no words at all.
+    static func isEmptyTalk(_ line: String) -> Bool {
+        var rest = AudioMonitor.normalizedForEcho(line)
+        while let phrase = hallucinationPhrases.first(where: { rest == $0 || rest.hasPrefix($0 + " ") }) {
+            rest = String(rest.dropFirst(phrase.count + 1))
+        }
+        return rest.isEmpty
+    }
+
+    /// Whether words are spelled with letters that neither Ukrainian nor
+    /// English has, as in "Zdobyć się". One such word may be a café.
+    static func isNeitherLanguage(_ text: String) -> Bool {
+        text.split(whereSeparator: { !$0.isLetter }).filter { word in
+            word.unicodeScalars.contains { (0xC0...0x24F).contains($0.value) }
+        }.count >= 2
+    }
+
+    /// Whisper wraps non-speech events in brackets or asterisks: [музика],
+    /// *applause*, … Strips those and normalizes whitespace.
     static func stripped(_ raw: String) -> String {
-        raw.replacingOccurrences(of: #"\[[^\]\n]{1,40}\]"#, with: " ", options: .regularExpression)
+        raw.replacingOccurrences(of: #"\[[^\]\n]{1,40}\]|\*[^*\s][^*\n]{0,39}\*"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// What was said in one go, without what a stuck decoder says over and
+    /// over: "Чай, і цукор. Чай, і цукор. Чай, і цукор." becomes one of them. The
+    /// loop may run through several segments, so they are looked at together,
+    /// and one that was nothing but the loop comes back empty. People repeat
+    /// themselves too: a word may come three times in a row, a phrase twice.
+    static func unlooped(_ segments: [String]) -> [String] {
+        let words = segments.enumerated().flatMap { index, text in
+            text.split(separator: " ").map { (segment: index, text: String($0), sound: $0.lowercased().filter { $0.isLetter || $0.isNumber }) }
+        }
+        var kept: [[String]] = Array(repeating: [], count: segments.count)
+        var at = 0
+        next: while at < words.count {
+            for length in 1...12 where at + length * 3 <= words.count {
+                let phrase = words[at..<at + length].map(\.sound)
+                var end = at + length
+                while end < words.count, words[end].sound == phrase[(end - at) % length] { end += 1 }
+                // Where something else follows, it follows a whole round.
+                if end < words.count { end -= (end - at) % length }
+                guard end - at >= length * (length == 1 ? 4 : 3) else { continue }
+                for word in words[at..<at + length] { kept[word.segment].append(word.text) }
+                at = end
+                continue next
+            }
+            kept[words[at].segment].append(words[at].text)
+            at += 1
+        }
+        return kept.map { $0.joined(separator: " ") }
     }
 }

@@ -124,12 +124,17 @@ final class MeetingJobs: ObservableObject {
             let meeting = self.meeting(id) ?? meeting
             let firstTime = meeting.generatedNotes == nil && !meeting.hasNotes
             let chosen = templateID ?? meeting.templateID ?? NotesTemplate.general.id
-            let transcript = meeting.aiTranscript(userName: settings.userName)
+            let transcript = meeting.heardClearly.aiTranscript(userName: settings.userName)
             let yours = meeting.notesForAI, hint = hint(for: meeting), backend = settings.notesBackend
+            guard !meeting.isMostlyLost || !yours.isEmpty else {
+                end(.notes, id, problem: "Too little of this recording can be made out to write notes from it.")
+                writing[id] = nil
+                return
+            }
             do {
                 let text = try await generator.generate(
                     transcript: transcript, userNotes: yours, template: NotesTemplate.byID(chosen),
-                    languageHint: hint, backend: backend,
+                    languageHint: hint, hardToHear: meeting.isHardToHear, backend: backend,
                     onPartial: { partial in
                         Task { @MainActor in
                             if self.isRunning(.notes, for: id) { self.writing[id] = partial }
@@ -142,7 +147,8 @@ final class MeetingJobs: ObservableObject {
                     $0.templateID = chosen
                 }
                 end(.notes, id)
-                if firstTime { findSteps(id) }
+                // Asked for tasks, the model finds some in any text at all.
+                if firstTime, !meeting.isHardToHear { findSteps(id) }
                 catchUp(id)
             } catch {
                 end(.notes, id, problem: error.localizedDescription)
@@ -156,7 +162,7 @@ final class MeetingJobs: ObservableObject {
         guard entitlements.allows(.reshapeSummary) else { return entitlements.requestUpgrade(for: .reshapeSummary) }
         guard !staged, let meeting = meeting(id), meeting.hasNotes, !isWriting(id) else { return }
         begin(.rewrite, id)
-        let transcript = meeting.aiTranscript(userName: settings.userName)
+        let transcript = meeting.heardClearly.aiTranscript(userName: settings.userName)
         let hint = hint(for: meeting), backend = settings.notesBackend
         Task {
             do {
@@ -202,12 +208,12 @@ final class MeetingJobs: ObservableObject {
         guard entitlements.allows(.actionTracking) else { return }
         guard !staged, let meeting = meeting(id), !meeting.lines.isEmpty, !isRunning(.steps, for: id) else { return }
         begin(.steps, id)
-        let transcript = meeting.namedTranscript
+        let transcript = meeting.heardClearly.namedTranscript
         let hint = hint(for: meeting), backend = settings.notesBackend
         Task {
             do {
-                let found = try await generator.extractActionItems(transcript: transcript, notes: meeting.notes,
-                                                                   languageHint: hint, backend: backend)
+                let found = try await generator.extractActionItems(transcript: transcript, notes: meeting.notes, languageHint: hint,
+                                                                   hardToHear: meeting.isHardToHear, backend: backend)
                 store.update(id) { $0.addSteps(found, userName: self.settings.userName) }
                 end(.steps, id)
             } catch {
@@ -220,7 +226,7 @@ final class MeetingJobs: ObservableObject {
         guard entitlements.allows(.followUpDraft) else { return entitlements.requestUpgrade(for: .followUpDraft) }
         guard !staged, let meeting = meeting(id), !meeting.lines.isEmpty, !isRunning(.followUp, for: id) else { return }
         begin(.followUp, id)
-        let transcript = meeting.namedTranscript
+        let transcript = meeting.heardClearly.namedTranscript
         let sender = meeting.speakerNames?["You"] ?? settings.userName
         let names = HomeList.people(in: meeting, userName: settings.userName)
         let hint = hint(for: meeting), backend = settings.notesBackend
@@ -295,16 +301,18 @@ final class MeetingJobs: ObservableObject {
             // A meeting being recorded needs the speech model more.
             while SealAppDelegate.monitor?.isRunning == true { try? await Task.sleep(nanoseconds: 2_000_000_000) }
             guard let meeting = self.meeting(id) else { return end(.transcript, id) }
+            let turns = await turns(in: meeting)
             do {
                 let lines = try await TranscriptPolisher().polish(
                     meeting: meeting, micURL: nil, systemURL: store.existingAudioURLs(for: id).system,
-                    vocabulary: vocabulary.terms, models: TranscriptionSpeed.saved.modelCandidates)
+                    vocabulary: vocabulary.terms, models: TranscriptionSpeed.saved.modelCandidates,
+                    voices: turns?.map { $0.start..<$0.end })
                 guard self.meeting(id) != nil else { return end(.transcript, id) }   // deleted meanwhile
                 store.update(id) { $0.lines = lines }
             } catch {
                 return end(.transcript, id, problem: error.localizedDescription)
             }
-            if entitlements.allows(.speakerSplit) { _ = await SpeakerLabeler.identify(meetingID: id, store: store) }
+            if entitlements.allows(.speakerSplit) { _ = await SpeakerLabeler.identify(meetingID: id, store: store, turns: turns) }
             joinTurns(id)
             end(.transcript, id)
             if !settings.keepAudio {
@@ -313,6 +321,17 @@ final class MeetingJobs: ObservableObject {
             }
             await write(id)?.value
         }
+    }
+
+    /// Who talks when in a recording made elsewhere. Found out before the
+    /// words, because a room is full of other sounds, and Whisper hears words
+    /// in all of them. The sides of a call are quiet between words, so there
+    /// the loudness tells enough. nil as well when it can't be found out, or
+    /// nobody is found: a voice may still be there, too faint for this.
+    private func turns(in meeting: Meeting) async -> [SpeakerTurn]? {
+        guard meeting.importedFrom != nil, let sound = store.existingAudioURLs(for: meeting.id).system,
+              let turns = try? await SpeakerLabeler.turns(inSystemAudioAt: sound), !turns.isEmpty else { return nil }
+        return turns
     }
 
     private func joinTurns(_ id: UUID) {
@@ -330,9 +349,11 @@ final class MeetingJobs: ObservableObject {
         begin(.transcript, id)
         let audio = store.existingAudioURLs(for: id), terms = vocabulary.terms
         Task {
+            let turns = await turns(in: meeting)
             do {
                 let lines = try await TranscriptPolisher().polish(meeting: meeting, micURL: audio.mic,
-                                                                  systemURL: audio.system, vocabulary: terms)
+                                                                  systemURL: audio.system, vocabulary: terms,
+                                                                  voices: turns?.map { $0.start..<$0.end })
                 guard !lines.isEmpty else {
                     end(.transcript, id, problem: "Nothing could be made out this time, so the transcript is as it was.")
                     return
@@ -340,7 +361,7 @@ final class MeetingJobs: ObservableObject {
                 store.update(id) { $0.lines = lines }
                 end(.transcript, id)
                 // The new lines have no voices yet.
-                _ = await SpeakerLabeler.identify(meetingID: id, store: store)
+                _ = await SpeakerLabeler.identify(meetingID: id, store: store, turns: turns)
                 joinTurns(id)
             } catch {
                 end(.transcript, id, problem: error.localizedDescription)
@@ -370,14 +391,15 @@ final class MeetingJobs: ObservableObject {
     /// Asks the model who was talking, from how people introduce themselves
     /// and address each other. It proposes and never applies.
     private func suggestNames(_ id: UUID) {
-        guard let meeting = meeting(id), meeting.speakerNames == nil, !askedForNames.contains(id) else { return }
+        guard let meeting = meeting(id), meeting.speakerNames == nil, !meeting.isHardToHear,
+              !askedForNames.contains(id) else { return }
         let transcript = meeting.transcriptText
         guard transcript.count >= 80 else { return }
         askedForNames.insert(id)
         let backend = settings.notesBackend
         Task {
             guard let names = try? await generator.suggestSpeakerNames(transcript: transcript, userName: settings.userName,
-                                                                      backend: backend),
+                                                                      heardWell: meeting.isHeardWell, backend: backend),
                   !names.isEmpty, self.meeting(id)?.speakerNames == nil else { return }
             heardNames[id] = names
         }
@@ -397,8 +419,8 @@ final class MeetingJobs: ObservableObject {
     /// A meeting Stop couldn't name, for one because the model wasn't there
     /// yet. Only ever replaces the placeholder.
     private func suggestTitle(_ id: UUID) {
-        guard let meeting = meeting(id), meeting.isUnnamed, !askedForTitle.contains(id) else { return }
-        let transcript = meeting.aiTranscript(userName: settings.userName)
+        guard let meeting = meeting(id), meeting.isUnnamed, !meeting.isMostlyLost, !askedForTitle.contains(id) else { return }
+        let transcript = meeting.heardClearly.aiTranscript(userName: settings.userName)
         guard transcript.count >= 80 else { return }
         askedForTitle.insert(id)
         let hint = hint(for: meeting), backend = settings.notesBackend

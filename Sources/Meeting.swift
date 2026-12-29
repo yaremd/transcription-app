@@ -16,6 +16,15 @@ struct StoredLine: Codable, Identifiable, Hashable {
     /// audio has been through speaker identification. nil until then, and
     /// always nil for "You" — the mic needs no telling apart.
     var voice: String? = nil
+    /// How sure Whisper was of the words, where they came from the saved
+    /// sound: the mean log of their probability. About -0.2 for a voice at the
+    /// microphone. nil for a line written during the meeting.
+    var clarity: Double? = nil
+
+    /// Whether it is any use to go by. Of the words Whisper was less sure of
+    /// than this, four in five had never been said, and in recordings that can
+    /// be made out there are none of them (2026-12-29, on invented talk).
+    var isClear: Bool { clarity.map { $0 > -0.8 } ?? true }
 }
 
 /// One timestamped block of the user's own notes. `at` anchors it to the
@@ -129,6 +138,34 @@ struct Meeting: Codable, Identifiable, Hashable {
 }
 
 extension Meeting {
+    /// How sure Whisper was of the words on the whole, 0 being certain. Lines
+    /// written during a meeting say nothing about it and count as certain.
+    private var clarity: Double {
+        lines.reduce(0) { $0 + ($1.clarity ?? 0) * Double($1.text.count) } / Double(max(1, letters))
+    }
+
+    private var letters: Int { lines.reduce(0) { $0 + $1.text.count } }
+
+    /// So well that a word said once can be relied on: nine in ten are right.
+    var isHeardWell: Bool { clarity > -0.25 }
+
+    /// Said too far from the microphone, or in too much noise: four words in
+    /// ten are wrong, or more. Enough to tell what the talk was about, not
+    /// what was agreed.
+    var isHardToHear: Bool { clarity < -0.5 }
+
+    /// Most of it can't be made out. Notes of the little that is left are
+    /// made up, down to the title.
+    var isMostlyLost: Bool { heardClearly.letters * 2 < letters }
+
+    /// The meeting as whatever is written from it should know it: without the
+    /// lines that are mostly wrong. What the model can't make out, it makes up.
+    var heardClearly: Meeting {
+        var meeting = self
+        meeting.lines = lines.filter(\.isClear)
+        return meeting
+    }
+
     /// The transcript rendered as "Speaker: text" lines — for copying and
     /// export. Far-side lines carry their identified voice when one is known.
     var transcriptText: String {

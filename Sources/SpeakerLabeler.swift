@@ -62,9 +62,9 @@ enum SpeakerLabeler {
     ///
     /// New meetings carry per-line audio offsets and match exactly; meetings
     /// from before those existed are aligned through their wall-clock commit
-    /// dates instead (see `labelLegacy`).
+    /// dates instead (see `labelLegacy`). `turns` when they are known already.
     @MainActor
-    static func identify(meetingID: UUID, store: MeetingStore) async -> String? {
+    static func identify(meetingID: UUID, store: MeetingStore, turns known: [SpeakerTurn]? = nil) async -> String? {
         guard let meeting = store.meetings.first(where: { $0.id == meetingID }) else { return nil }
         guard let systemURL = store.existingAudioURLs(for: meetingID).system else {
             return "This meeting has no saved call audio to identify voices in."
@@ -77,7 +77,7 @@ enum SpeakerLabeler {
         defer { store.identifyingSpeakers.remove(meetingID) }
 
         do {
-            let turns = try await turns(inSystemAudioAt: systemURL)
+            let turns = if let known { known } else { try await turns(inSystemAudioAt: systemURL) }
             // Re-fetch: the meeting may have changed while the model ran.
             guard var updated = store.meetings.first(where: { $0.id == meetingID }) else { return nil }
             var lines = updated.lines

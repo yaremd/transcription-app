@@ -37,7 +37,7 @@ enum AudioImport {
     }
 
     /// Copies the sound of `source` to `destination` in the shape Seal keeps
-    /// its own recordings in: 16 kHz mono, about 15 MB an hour. The original
+    /// its own recordings in: 16 kHz mono, about 22 MB an hour. The original
     /// is only read. It goes through in small pieces, so a three-hour file
     /// takes no more memory than a short one, and it is written beside the
     /// library first, so a file at `destination` is always a complete one.
@@ -89,7 +89,11 @@ enum AudioImport {
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: sampleRate,
             AVNumberOfChannelsKey: 1,
-            AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue,
+            // As much as AAC takes at this rate, and twice what calls are kept
+            // in. It is the only copy the words are made from, and a phone
+            // lying across the room leaves little to spare: with half of this
+            // 70% of the words came out right instead of 77%.
+            AVEncoderBitRateKey: 48_000,
         ])
         var written = 0
         while let sample = output.copyNextSampleBuffer() {
@@ -207,12 +211,17 @@ extension Meeting {
     /// Joins what one voice said in a row. A recording of a room is one
     /// stream with everybody in it, so it is transcribed sentence by sentence
     /// for the voices to be told apart, and put back into turns after that.
+    /// What was heard badly stays a line of its own, so that it can be left
+    /// out (`heardClearly`) without the rest.
     static func joiningTurns(_ lines: [StoredLine], gap: TimeInterval = 2, longest: Int = 500) -> [StoredLine] {
         var out: [StoredLine] = []
         for line in lines {
-            if var last = out.last, last.speaker == line.speaker, last.voice == line.voice,
+            if var last = out.last, last.speaker == line.speaker, last.voice == line.voice, last.isClear == line.isClear,
                let end = last.end, let start = line.start, start - end <= gap,
                last.text.count + line.text.count < longest {
+                if let before = last.clarity, let added = line.clarity {
+                    last.clarity = before + (added - before) * Double(line.text.count) / Double(last.text.count + line.text.count)
+                }
                 last.text += " " + line.text
                 last.end = line.end
                 out[out.count - 1] = last

@@ -45,6 +45,7 @@ final class AudioImportTests: XCTestCase {
         XCTAssertEqual(file.processingFormat.sampleRate, 16_000)
         XCTAssertEqual(file.processingFormat.channelCount, 1)
         XCTAssertEqual(Double(file.length) / 16_000, seconds, accuracy: 0.2)
+        XCTAssertGreaterThan(Double(try Data(contentsOf: destination).count) * 8 / seconds, 40_000, "with room for a faint voice")
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
         try file.read(into: buffer)
         let samples = UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength))

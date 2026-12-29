@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreML
 import Foundation
 import WhisperKit
 
@@ -21,13 +22,19 @@ actor TranscriptPolisher {
     /// working after the replacement.
     /// `models` is for a first transcript of a recording made elsewhere, which
     /// is made with the model chosen in Settings rather than the slow one.
-    func polish(meeting: Meeting, micURL: URL?, systemURL: URL?, vocabulary: [String],
-                models: [String]? = nil) async throws -> [StoredLine] {
+    /// `voices` is where somebody talks in the system audio, when that has been
+    /// found out already. Otherwise it goes by loudness.
+    func polish(meeting: Meeting, micURL: URL?, systemURL: URL?, vocabulary: [String], models: [String]? = nil,
+                voices: [VoicedWindows.Span]? = nil) async throws -> [StoredLine] {
         var pipe: WhisperKit?
         var lastError: Error?
         for name in models ?? Self.modelCandidates {
             do {
-                pipe = try await WhisperKit(WhisperModelStore.config(model: name, prewarm: true))
+                let loaded = try await WhisperKit(WhisperModelStore.config(model: name, prewarm: true))
+                // Before anything asks for its words: until it has loaded, it
+                // has none, and the list of Russian letters below was empty.
+                try await loaded.loadModels()
+                pipe = loaded
                 break
             } catch {
                 lastError = error
@@ -43,66 +50,43 @@ actor TranscriptPolisher {
         options.suppressBlank = true
         options.temperatureFallbackCount = 2
         options.withoutTimestamps = false   // times are what let the two sides interleave
-        if let code = TranscriptLanguage(rawValue: meeting.language)?.code {
-            options.language = code
-            options.detectLanguage = false
-        }
-        // In auto mode the language is chosen per stream below — but always
-        // from the languages the user actually speaks, never free detection
-        // across Whisper's 99 (which loves calling Ukrainian "Russian").
+        options.detectLanguage = false
+        // By default WhisperKit gives up on a window whose first word it is
+        // unsure of, without a word about it. From across a room it is unsure
+        // of most of them.
+        options.firstTokenLogProbThreshold = nil
+        // nil in auto mode: it is found out below, piece by piece.
+        options.language = TranscriptLanguage(rawValue: meeting.language)?.code
         let allowed = TranscriptLanguage(rawValue: meeting.language)?.allowedCodes ?? ["uk", "en"]
-        if !vocabulary.isEmpty, let tokenizer = pipe.tokenizer {
-            options.promptTokens = Array(
-                tokenizer.encode(text: " " + vocabulary.joined(separator: ", "))
-                    .filter { $0 < tokenizer.specialTokens.specialTokenBegin }
-                    .prefix(120))
-        }
-        let ruSuppress = Self.russianMarkerTokens(pipe: pipe)
+        let foreign = Self.foreignTokens(pipe: pipe)
 
-        // When acoustic detection has nothing usable to say, the meeting's own
-        // live transcript is real evidence of its language — better than the
-        // allowed list's order, which is a guess.
-        let scriptFallback = Self.scriptMajorityLanguage(of: meeting.lines, allowed: allowed)
+        // When the sound has nothing usable to say about its language, the
+        // meeting's own live transcript does: better than the allowed list's
+        // order, which is a guess.
+        let likely = Self.scriptMajorityLanguage(of: meeting.lines, allowed: allowed) ?? allowed[0]
 
         // A recording of a room has everybody in one stream, answering each
         // other without a pause. Its sentences are kept apart until the voices
         // are known (`Meeting.joiningTurns`).
         let gap = meeting.importedFrom == nil ? 1.2 : -.infinity
 
-        var utterances: [(speaker: String, start: Double, text: String)] = []
-        if let micURL, let audio = Self.loadAudio(micURL) {
-            utterances += try await transcribeStream(pipe: pipe, audio: audio, speaker: "You",
-                                                     options: options, allowed: allowed,
-                                                     fallback: scriptFallback, ruSuppress: ruSuppress, gap: gap)
-        }
-        if let systemURL, let audio = Self.loadAudio(systemURL) {
-            utterances += try await transcribeStream(pipe: pipe, audio: audio, speaker: "Others",
-                                                     options: options, allowed: allowed,
-                                                     fallback: scriptFallback, ruSuppress: ruSuppress, gap: gap)
+        var utterances: [Utterance] = []
+        for (url, speaker, voices) in [(micURL, "You", nil), (systemURL, "Others", voices)] {
+            guard let url, let audio = Self.loadAudio(url) else { continue }
+            utterances += try await transcribeStream(pipe: pipe, audio: audio, speaker: speaker, voices: voices,
+                                                     options: options, likely: likely,
+                                                     foreign: foreign, gap: gap)
         }
         guard !utterances.isEmpty else {
             throw PolishError(message: "The saved audio contained nothing transcribable.")
         }
         utterances.sort { $0.start < $1.start }
 
-        // The pass reports where each utterance starts but not where it ends;
-        // for matching voices to lines, a line plausibly runs until its own
-        // stream speaks again — capped, since a monologue arrives as many
-        // separate utterances anyway.
-        var endsAt: [Int: Double] = [:]
-        var lastIndexBySpeaker: [String: Int] = [:]
-        for (index, utterance) in utterances.enumerated() {
-            if let previous = lastIndexBySpeaker[utterance.speaker] {
-                endsAt[previous] = utterance.start
-            }
-            lastIndexBySpeaker[utterance.speaker] = index
-        }
-
         // Interleave and drop echo ghosts: a "You" line that duplicates an
         // "Others" phrase spoken within the same ~12 s came from the speakers,
         // not the user.
         var lines: [StoredLine] = []
-        for (index, utterance) in utterances.enumerated() {
+        for utterance in utterances {
             if utterance.speaker == "You" {
                 let normalized = AudioMonitor.normalizedForEcho(utterance.text)
                 let isGhost = utterances.contains {
@@ -112,12 +96,12 @@ actor TranscriptPolisher {
                 }
                 if isGhost { continue }
             }
-            let end = min(endsAt[index] ?? utterance.start + 15, utterance.start + 15)
             lines.append(StoredLine(speaker: utterance.speaker,
                                     text: utterance.text,
                                     at: meeting.date.addingTimeInterval(utterance.start),
                                     start: utterance.start,
-                                    end: max(end, utterance.start + 1)))
+                                    end: max(utterance.end, utterance.start + 1),
+                                    clarity: utterance.clarity))
         }
         // This pass replaces the transcript wholesale, so it has to repair the
         // names itself — the live path's correction went out with the lines it
@@ -125,59 +109,126 @@ actor TranscriptPolisher {
         return NameCorrector.correcting(lines, names: vocabulary).lines
     }
 
-    /// One stream, full length. Whisper's sentence-ish segments are merged
-    /// into utterances wherever the gap between them stays under `gap`.
-    /// In auto mode the stream's language is decided here — detected once on
-    /// the stream's opening, clamped to the allowed set — so the two sides of
-    /// a call can be different languages, but neither can drift off into one
-    /// nobody was speaking.
-    private func transcribeStream(pipe: WhisperKit, audio: [Float], speaker: String,
-                                  options: DecodingOptions, allowed: [String],
-                                  fallback: String?,
-                                  ruSuppress: [Int], gap: Double) async throws -> [(String, Double, String)] {
-        guard audio.count >= 1600 else { return [] }
-        var options = options
-        if options.language == nil {
-            // interpretDetection, not raw langProbs: WhisperKit reports only
-            // the winning language (as a LOG prob), and reading the absent one
-            // as 0 used to *invert* the choice — an English meeting polished
-            // itself into forced-Ukrainian. Out-of-set picks fall back to the
-            // script of the live transcript, then the allowed list's head.
-            if allowed.count == 1 {
-                options.language = allowed.first
-            } else if let detection = try? await pipe.detectLangauge(audioArray: Array(audio.prefix(30 * 16_000))),
-                      let top = Transcriber.interpretDetection(detection, allowed: allowed) {
-                options.language = top.code
-            } else {
-                options.language = fallback ?? allowed.first
-            }
-            options.detectLanguage = false
-        }
-        if options.language == "uk" {
-            options.supressTokens = ruSuppress
-        }
-        let results = try await pipe.transcribe(audioArray: audio, decodeOptions: options)
+    private struct Utterance {
+        let speaker: String
+        let start: Double
+        var end: Double
+        var text: String
+        var clarity: Double
+    }
 
-        var merged: [(String, Double, String)] = []
-        var text = ""
-        var start = 0.0
-        var lastEnd = -10.0
-        for segment in results.flatMap({ $0.segments }) {
-            guard SegmentQuality.rejection(segment) == nil else { continue }
-            let piece = SegmentQuality.stripped(segment.text)
-            guard !piece.isEmpty else { continue }
-            if Double(segment.start) - lastEnd > gap, !text.isEmpty {
-                merged.append((speaker, start, text))
-                text = ""
+    /// One stream, the parts of it where somebody talks. Whisper's
+    /// sentence-ish segments are merged into utterances wherever the gap
+    /// between them stays under `gap`. The two sides of a call can be in
+    /// different languages, and so can two parts of one side.
+    private func transcribeStream(pipe: WhisperKit, audio: [Float], speaker: String, voices: [VoicedWindows.Span]?,
+                                  options: DecodingOptions, likely: String,
+                                  foreign: (russian: [Int], latin: [Int]), gap: Double) async throws -> [Utterance] {
+        let duration = Double(audio.count) / VoicedWindows.sampleRate
+        let talk = VoicedWindows.joined(voices ?? VoicedWindows.loud(in: audio), within: duration)
+        let pieces = talk.flatMap { VoicedWindows.cut($0, in: audio) }
+        let windows: [(span: VoicedWindows.Span, kind: String)]
+        if let language = options.language {
+            windows = VoicedWindows.packed(pieces.map { ($0, language) })
+        } else {
+            windows = await languages(of: pieces, in: audio, pipe: pipe, likely: likely)
+        }
+
+        var merged: [Utterance] = []
+        for window in windows {
+            func transcribed(in language: String, without letters: [Int] = []) async throws -> [TranscriptionSegment] {
+                var options = options
+                options.language = language
+                options.supressTokens = letters + (language == "uk" ? foreign.russian : [])
+                return try await pipe.transcribe(audioArray: Transcriber.decodable(Self.slice(audio, window.span)),
+                                                 decodeOptions: options).flatMap(\.segments)
             }
-            if text.isEmpty { start = Double(segment.start) }
-            text += (text.isEmpty ? "" : " ") + piece
-            lastEnd = Double(segment.end)
+            var segments = try await transcribed(in: window.kind)
+            let written = segments.map(\.text).joined()
+            if window.kind == "en", options.language == nil, !Transcriber.scriptCompatible(written, with: "en") {
+                // It wasn't English after all. Cyrillic that comes out of an
+                // English decode is mostly Russian, whatever was said.
+                segments = try await transcribed(in: "uk")
+            } else if window.kind == "uk", SegmentQuality.isNeitherLanguage(written) {
+                // Poor Ukrainian sound drifts into Polish as well.
+                segments = try await transcribed(in: "uk", without: foreign.latin)
+            }
+            let said = SegmentQuality.unlooped(segments.map { segment in
+                SegmentQuality.rejection(segment) == nil ? SegmentQuality.stripped(segment.text) : ""
+            })
+            for (segment, text) in zip(segments, said) {
+                // A window is filled up to 30 seconds with silence. Nobody spoke there either.
+                let start = min(window.span.lowerBound + Double(segment.start), window.span.upperBound)
+                let end = min(window.span.lowerBound + Double(segment.end), window.span.upperBound)
+                guard !SegmentQuality.isEmptyTalk(text),
+                      // Whisper fills the silence between voices with thanks.
+                      VoicedWindows.voiced(start..<max(start, end), in: talk) > 0.2 else { continue }
+                let clarity = Double(segment.avgLogprob)
+                if var last = merged.last, start - last.end <= gap {
+                    let part = Double(text.count) / Double(last.text.count + text.count)
+                    last.clarity += (clarity - last.clarity) * part
+                    last.text += " " + text
+                    last.end = end
+                    merged[merged.count - 1] = last
+                } else {
+                    merged.append(Utterance(speaker: speaker, start: start, end: end, text: text, clarity: clarity))
+                }
+            }
         }
-        if !text.isEmpty { merged.append((speaker, start, text)) }
-        return merged.filter {
-            !SegmentQuality.hallucinationPhrases.contains(AudioMonitor.normalizedForEcho($0.2))
+        return merged
+    }
+
+    // MARK: - Language
+
+    /// The windows to transcribe, each with the language it is in.
+    private func languages(of pieces: [VoicedWindows.Span], in audio: [Float], pipe: WhisperKit,
+                           likely: String) async -> [(span: VoicedWindows.Span, kind: String)] {
+        var heard: [(span: VoicedWindows.Span, heard: SpokenLanguage)] = []
+        for (span, _) in VoicedWindows.packed(pieces.map { ($0, "") }) {
+            let whole = await Self.listen(to: Self.slice(audio, span), pipe: pipe)
+            if whole.clear == nil, span.upperBound - span.lowerBound > 10 {
+                // Perhaps both languages are in it.
+                for part in VoicedWindows.cut(span, in: audio, longest: 8) {
+                    heard.append((part, await Self.listen(to: Self.slice(audio, part), pipe: pipe)))
+                }
+            } else {
+                heard.append((span, whole))
+            }
         }
+        let kinds = SpokenLanguage.each(of: heard.map { ($0.heard, VoicedWindows.voiced($0.span, in: pieces)) }, likely: likely)
+        return VoicedWindows.packed(zip(heard, kinds).map { ($0.span, $1) })
+    }
+
+    /// What a piece of up to 30 seconds sounds like. Whisper's first step
+    /// gives every language a chance; WhisperKit's own detection only passes on
+    /// the winner, and the winner alone is what goes wrong.
+    private static func listen(to piece: [Float], pipe: WhisperKit) async -> SpokenLanguage {
+        let nothing = SpokenLanguage(english: 0, ukrainian: 0)
+        guard let tokenizer = pipe.tokenizer,
+              let samples = AudioProcessor.padOrTrimAudio(fromArray: piece, startAt: 0, toLength: 480_000),
+              let mel = try? await pipe.featureExtractor.logMelSpectrogram(fromAudio: samples),
+              let encoded = try? await pipe.audioEncoder.encodeFeatures(mel) as? MLMultiArray,
+              let inputs = try? pipe.textDecoder.prepareDecoderInputs(
+                withPrompt: [tokenizer.specialTokens.startOfTranscriptToken]) as? DecodingInputs else { return nothing }
+        inputs.inputIds[0] = NSNumber(value: tokenizer.specialTokens.startOfTranscriptToken)
+        inputs.cacheLength[0] = 0
+        let output = try? await pipe.textDecoder.predictLogits(TextDecoderMLMultiArrayInputType(
+            inputIds: inputs.inputIds, cacheLength: inputs.cacheLength, keyCache: inputs.keyCache,
+            valueCache: inputs.valueCache, kvCacheUpdateMask: inputs.kvCacheUpdateMask, encoderOutputEmbeds: encoded,
+            decoderKeyPaddingMask: inputs.decoderKeyPaddingMask)) as? TextDecoderMLMultiArrayOutputType
+        guard let logits = output?.logits else { return nothing }
+        let scores = tokenizer.allLanguageTokens.filter { $0 < logits.count }.map { token in
+            (tokenizer.decode(tokens: [token]).trimmingCharacters(in: CharacterSet(charactersIn: "<|>")),
+             logits[token].doubleValue)
+        }
+        guard let top = scores.map(\.1).max(), top.isFinite else { return nothing }
+        let sum = scores.reduce(0) { $0 + exp($1.1 - top) }
+        return SpokenLanguage(Dictionary(scores.map { ($0.0, exp($0.1 - top) / sum) }, uniquingKeysWith: +))
+    }
+
+    private static func slice(_ audio: [Float], _ span: VoicedWindows.Span) -> [Float] {
+        let first = max(0, Int(span.lowerBound * VoicedWindows.sampleRate))
+        return Array(audio[first..<max(first, min(audio.count, Int(span.upperBound * VoicedWindows.sampleRate)))])
     }
 
     /// Which allowed language the live transcript's script points to — real
@@ -196,15 +247,20 @@ actor TranscriptPolisher {
         return allowed.contains(code) ? code : nil
     }
 
-    /// Token ids containing letters Ukrainian never uses (ы э ъ ё) —
-    /// suppressed while decoding as Ukrainian so Russian output is impossible.
-    private static func russianMarkerTokens(pipe: WhisperKit) -> [Int] {
-        guard let tokenizer = pipe.tokenizer else { return [] }
-        let markers = CharacterSet(charactersIn: "ыЫэЭъЪёЁ")
-        var found: [Int] = []
-        for id in 0..<tokenizer.specialTokens.specialTokenBegin
-        where tokenizer.decode(tokens: [id]).rangeOfCharacter(from: markers) != nil {
-            found.append(id)
+    /// Token ids with letters Ukrainian never uses. The Russian ones (ы э ъ ё)
+    /// are suppressed whenever it decodes as Ukrainian, so Russian output is
+    /// impossible. Latin ones only when they came out as a third language:
+    /// people do say "meeting" and "Slack".
+    private static func foreignTokens(pipe: WhisperKit) -> (russian: [Int], latin: [Int]) {
+        guard let tokenizer = pipe.tokenizer else { return ([], []) }
+        let russian = CharacterSet(charactersIn: "ыЫэЭъЪёЁ")
+        let latin = CharacterSet(charactersIn: "a"..."z").union(CharacterSet(charactersIn: "A"..."Z"))
+            .union(CharacterSet(charactersIn: "\u{C0}"..."\u{24F}"))
+        var found: (russian: [Int], latin: [Int]) = ([], [])
+        for id in 0..<tokenizer.specialTokens.specialTokenBegin {
+            let text = tokenizer.decode(tokens: [id])
+            if text.rangeOfCharacter(from: russian) != nil { found.russian.append(id) }
+            if text.rangeOfCharacter(from: latin) != nil { found.latin.append(id) }
         }
         return found
     }
