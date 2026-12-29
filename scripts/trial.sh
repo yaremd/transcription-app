@@ -47,9 +47,14 @@ done
   || /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Seal Simple" "$app/Contents/Info.plist"
 
 # Signed inside out, the way macOS checks it, so its permissions stay with it.
-who=$(security find-identity -v -p codesigning | grep "Developer ID Application.*$team" | head -1 | awk '{print $2}')
+# SIGN=- signs without a certificate, for a machine that has none (GitHub's).
+# Such a copy goes without the Hardened Runtime, which would refuse to load
+# Sparkle into it, and macOS asks for its permissions again after every build.
+who=${SIGN:-$(security find-identity -v -p codesigning | grep "Developer ID Application.*$team" | head -1 | awk '{print $2}')}
 [ -n "$who" ] || { echo "No Developer ID certificate to sign it with."; exit 1; }
-sign() { codesign --force --options runtime --timestamp=none --sign $who "$@" 2>&1 | grep -v "replacing existing signature" || true; }
+runtime=(--options runtime)
+[ "$who" = - ] && runtime=()
+sign() { codesign --force $runtime --timestamp=none --sign $who "$@" 2>&1 | grep -v "replacing existing signature" || true; }
 for part in "$app"/Contents/Frameworks/**/*.(xpc|app)(N) "$app"/Contents/Frameworks/**/Autoupdate(N) \
             "$app"/Contents/Frameworks/*.framework(N) "$app"/Contents/Resources/*.bundle(N); do sign "$part"; done
 sign --entitlements Support/Seal.entitlements "$app"
