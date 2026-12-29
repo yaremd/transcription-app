@@ -158,6 +158,10 @@ Developer ID: macOS blocks the first launch until **System Settings → Privacy 
 Security → Open Anyway**, and asks for the microphone and the rest again with
 every new copy. Releases are still built and signed on the Mac, as above.
 
+A check that fails after 15 minutes with no steps in it never started: its page
+says "The job was not acquired by Runner", which means GitHub had no free Mac.
+Nothing is wrong with the change. Press **Re-run failed jobs** there later.
+
 ## Put the download page online (GitHub Pages)  **[you, one time]**
 
 In your repo on github.com: **Settings → Pages → Source: Deploy from a branch →
