@@ -203,7 +203,7 @@ actor TranscriptPolisher {
 
     /// Reads a saved stream back as 16 kHz mono Float (the recorder wrote it
     /// in that shape; resample defensively if a file ever differs).
-    private static func loadAudio(_ url: URL) -> [Float]? {
+    static func loadAudio(_ url: URL) -> [Float]? {
         guard let file = try? AVAudioFile(forReading: url), file.length > 0 else { return nil }
         let format = file.processingFormat
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format,

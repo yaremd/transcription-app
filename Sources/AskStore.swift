@@ -46,7 +46,6 @@ final class AskDraft: ObservableObject {
 /// that second.
 struct AskContext {
     let meetingID: UUID
-    let live: Bool
     let languageHint: String
     let backend: NotesBackend
     /// The transcript as the on-device conversation reads it.
@@ -55,4 +54,6 @@ struct AskContext {
     let transcriptText: () -> String
     /// "PARTICIPANTS: You = Dmytro; S1 = Daniel", when names are known.
     let participants: () -> String?
+    /// What to say as long as there is no transcript to answer from.
+    let withoutLines: () -> String
 }

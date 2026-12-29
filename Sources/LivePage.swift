@@ -155,7 +155,7 @@ struct LivePage: View {
 
     private var context: AskContext {
         let monitor = monitor, userName = settings.userName
-        return AskContext(meetingID: monitor.currentMeetingID, live: true, languageHint: monitor.language.notesHint,
+        return AskContext(meetingID: monitor.currentMeetingID, languageHint: monitor.language.notesHint,
                           backend: settings.notesBackend, lines: {
             let start = monitor.recordingStart ?? monitor.transcript.first?.at ?? Date()
             func label(_ at: Date, _ who: String) -> String { "\(AskTranscriptFeed.stamp(at.timeIntervalSince(start))) \(who)" }
@@ -174,6 +174,8 @@ struct LivePage: View {
         }, participants: {
             let name = userName.trimmingCharacters(in: .whitespaces)
             return name.isEmpty ? nil : "PARTICIPANTS: You = \(name)"
+        }, withoutLines: {
+            monitor.textIsLate ? "The text hasn't caught up yet. Ask again in a few minutes." : "Nothing has been said yet."
         })
     }
 }
@@ -187,7 +189,7 @@ private struct SaidSoFar: View {
 
     var body: some View {
         if items.isEmpty {
-            HearingYou(levels: monitor.levels, callAudioOn: monitor.systemAudioOn)
+            HearingYou(levels: monitor.levels, callAudioOn: monitor.systemAudioOn, textIsLate: monitor.textIsLate)
         } else {
             let moments = TranscriptMoments(items: items)
             TranscriptColumn(moments: moments, highlighted: highlighted, stars: moments.stars(monitor.noteBlocks),

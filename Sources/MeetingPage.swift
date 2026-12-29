@@ -89,7 +89,7 @@ struct MeetingPage: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 ShareMenu(hasTranscript: !meeting.lines.isEmpty, perform: perform)
                 MoreMenu(meeting: meeting, folders: HomeList.folders(store.meetings), prompts: prompts,
-                         writing: jobs.isWriting(meeting.id), perform: perform)
+                         writing: jobs.isWriting(meeting.id) || meeting.unwritten == true, perform: perform)
             }
         }
         .sheet(isPresented: $editingTemplates) { TemplateEditorSheet() }
@@ -210,7 +210,8 @@ struct MeetingPage: View {
 
     /// The same things under "/", for hands that are already on the keyboard.
     private var actions: [AskBarAction] {
-        let spoken = !meeting.lines.isEmpty, idle = !jobs.isWriting(meeting.id)
+        let spoken = !meeting.lines.isEmpty, complete = meeting.unwritten != true
+        let idle = !jobs.isWriting(meeting.id) && complete
         func action(_ id: String, _ title: String, _ symbol: String, _ group: AskBarAction.Group, enabled: Bool = true,
                     showsKeyword: Bool = true, hint: String? = nil, shortcut: KeyboardShortcut? = nil,
                     _ what: PageAction) -> AskBarAction {
@@ -241,7 +242,7 @@ struct MeetingPage: View {
                    hint: "⇧⌘T", shortcut: KeyboardShortcut("t", modifiers: [.command, .shift]), .showTranscript),
             action("names", "Name the speakers…", "person.2", .transcript, enabled: spoken, .nameSpeakers),
             action("improve", "Improve the transcript", "wand.and.stars", .transcript,
-                   enabled: spoken && store.hasAudio(for: meeting.id), .improveTranscript),
+                   enabled: complete && store.hasAudio(for: meeting.id), .improveTranscript),
             action("copy", "Copy notes", "doc.on.doc", .share, .copyNotes),
             action("pdf", "Save as PDF…", "doc.richtext", .share, .save(.pdf)),
             action("word", "Save as Word…", "doc", .share, .save(.word)),
@@ -252,11 +253,15 @@ struct MeetingPage: View {
 
     private var context: AskContext {
         let meeting = meeting, userName = settings.userName
-        return AskContext(meetingID: meeting.id, live: false,
+        return AskContext(meetingID: meeting.id,
                           languageHint: TranscriptLanguage(rawValue: meeting.language)?.notesHint ?? "the same language as the transcript",
                           backend: settings.notesBackend, lines: { meeting.askLines },
                           transcriptText: { meeting.aiTranscript(userName: userName) },
-                          participants: { meeting.aiParticipants(userName: userName) })
+                          participants: { meeting.aiParticipants(userName: userName) },
+                          withoutLines: {
+                              meeting.unwritten == true ? "This meeting's text isn't written down yet. Ask again in a few minutes."
+                                  : "There is no transcript here to answer from."
+                          })
     }
 }
 
@@ -460,7 +465,7 @@ private struct WriteUp: View {
                 WritingLine()
             } else if let problem = jobs.problem(.notes, for: id) {
                 ProblemLine(text: problem) { jobs.write(id) }
-            } else if !meeting.hasNotes, !meeting.lines.isEmpty {
+            } else if !meeting.hasNotes, !meeting.lines.isEmpty, meeting.unwritten != true {
                 Button("Write the notes") { jobs.write(id) }
                     .buttonStyle(.word)
             }
@@ -697,7 +702,9 @@ private struct TranscriptHalf: View {
         VStack(alignment: .leading, spacing: 24) {
             if naming { NamesPanel(meeting: meeting, jobs: jobs) { naming = false } }
             if items.isEmpty {
-                Text("Nothing was recorded for this one.")
+                Text(meeting.unwritten == true ? "What was said will appear here."
+                     : store.hasAudio(for: meeting.id) ? "Seal couldn't make out any words in this one."
+                     : "Nothing was recorded for this one.")
                     .font(Theme.docBody)
                     .foregroundStyle(.secondary)
             } else {
@@ -874,7 +881,8 @@ private struct JobNotices: View {
             if let busy {
                 BarNotice(text: busy, kind: .busy)
             } else if let (job, problem) = problem {
-                BarNotice(text: problem, kind: .problem) { jobs.forget(job, for: id) }
+                BarNotice(text: problem, kind: .problem,
+                          action: job == .words ? ("Try again", { jobs.attend(to: id) }) : nil) { jobs.forget(job, for: id) }
             } else if let said {
                 BarNotice(text: said)
             } else if jobs.before[id] != nil {
@@ -887,6 +895,7 @@ private struct JobNotices: View {
     }
 
     private var busy: String? {
+        if jobs.isRunning(.words, for: id) { return "Writing down what was said" }
         if jobs.isRunning(.rewrite, for: id) { return "Rewriting the notes" }
         if jobs.isRunning(.followUp, for: id) { return "Drafting a follow-up" }
         if jobs.isRunning(.transcript, for: id) { return "Listening to the recording again" }
@@ -895,7 +904,7 @@ private struct JobNotices: View {
     }
 
     private var problem: (MeetingJobs.Job, String)? {
-        for job in [MeetingJobs.Job.rewrite, .followUp, .transcript, .speakers, .steps] {
+        for job in [MeetingJobs.Job.words, .rewrite, .followUp, .transcript, .speakers, .steps] {
             if let text = jobs.problem(job, for: id) { return (job, text) }
         }
         return nil

@@ -403,17 +403,20 @@ private struct SlideRow: View {
 struct HearingYou: View {
     let levels: AudioLevels
     let callAudioOn: Bool
+    /// The words are behind the sound: the speech model isn't ready yet.
+    let textIsLate: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("What's said will appear here, a few seconds after it's said.")
+            Text(textIsLate ? "Go ahead and talk, nothing is lost. What's said will appear here once the speech model is ready."
+                            : "What's said will appear here, a few seconds after it's said.")
                 .font(Theme.docBody)
                 .lineSpacing(Theme.docLineSpacing)
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 9) {
-                HearingRow(levels: levels, level: \.mic, heard: "Hearing you", waiting: "Say something, to check the microphone")
+                HearingRow(levels: levels, arrived: \.heardMic, heard: "Hearing you", waiting: "Say something, to check the microphone")
                 if callAudioOn {
-                    HearingRow(levels: levels, level: \.system, heard: "Hearing the call", waiting: "Nothing from the call yet")
+                    HearingRow(levels: levels, arrived: \.heardCall, heard: "Hearing the call", waiting: "Nothing from the call yet")
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
                         BulletDot()
@@ -430,12 +433,12 @@ struct HearingYou: View {
 /// One of the two sounds, ticked once it has been heard.
 private struct HearingRow: View {
     @ObservedObject var levels: AudioLevels
-    let level: KeyPath<AudioLevels, Float>
+    let arrived: KeyPath<AudioLevels, Bool>
     let heard: String
     let waiting: String
-    @State private var arrived = false
 
     var body: some View {
+        let arrived = levels[keyPath: arrived]
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Image(systemName: arrived ? "checkmark" : "circle.dotted")
                 .font(.system(size: 13, weight: arrived ? .semibold : .regular))
@@ -446,9 +449,7 @@ private struct HearingRow: View {
                 .font(Theme.docBody)
                 .foregroundStyle(arrived ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
         }
-        .onChange(of: levels[keyPath: level], initial: true) { _, now in
-            if now > 0.12, !arrived { withAnimation(.easeOut(duration: 0.2)) { arrived = true } }
-        }
+        .animation(.easeOut(duration: 0.2), value: arrived)
         .accessibilityElement(children: .combine)
     }
 }

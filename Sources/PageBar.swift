@@ -335,7 +335,7 @@ struct SessionNotices: View {
                 BarNotice(text: error, kind: .problem) { monitor.errorMessage = nil }
             }
             if monitor.isRunning, !monitor.modelStatus.isEmpty {
-                BarNotice(text: "Getting ready to listen", kind: .busy)
+                BarNotice(text: monitor.modelStatus, kind: .busy)
             } else if let notice = monitor.noticeMessage {
                 BarNotice(text: notice)
             }

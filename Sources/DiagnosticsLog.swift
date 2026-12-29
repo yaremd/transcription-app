@@ -29,17 +29,19 @@ final class DiagnosticsLog: @unchecked Sendable {
 
     /// `byteLimit` caps the file. 8 MB holds a very long meeting's trail; past
     /// it the log stops with a final note rather than growing without bound.
-    init(url: URL, byteLimit: Int = 8 * 1024 * 1024) {
+    /// `continuing` adds to what the recording wrote, with a clock of its own.
+    init(url: URL, byteLimit: Int = 8 * 1024 * 1024, continuing: Bool = false) {
         self.url = url
         self.byteLimit = byteLimit
         queue.async { [self] in
             let fm = FileManager.default
-            try? fm.removeItem(at: url)
-            guard fm.createFile(atPath: url.path, contents: nil) else {
+            if !continuing { try? fm.removeItem(at: url) }
+            guard fm.fileExists(atPath: url.path) || fm.createFile(atPath: url.path, contents: nil) else {
                 log.error("could not create \(url.lastPathComponent, privacy: .public)")
                 return
             }
             handle = try? FileHandle(forWritingTo: url)
+            written = Int((try? handle?.seekToEnd()) ?? 0)
         }
     }
 
