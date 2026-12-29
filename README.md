@@ -1,16 +1,19 @@
 # Seal downloads
 
-Updated 2026-12-28. **197** in all, – in 7 days, – in 30 days.
+Updated 2026-12-29. **205** in all, – in 7 days, – in 30 days.
 
 ```mermaid
 xychart-beta
   title "All downloads, running total"
-  x-axis ["12-24", "12-25", "12-26", "12-27", "12-28"]
-  line [193, 197, 197, 197, 197]
+  x-axis ["12-24", "12-25", "12-26", "12-27", "12-28", "12-29"]
+  line [193, 197, 197, 197, 197, 205]
 ```
 
 | Version | Released | New downloads | Updates | 7 days | 30 days |
 |---|---|--:|--:|--:|--:|
+| v1.7.2 | 2026-12-29 | 2 with updates |  | – | – |
+| v1.7.1 | 2026-12-28 | 4 with updates |  | – | – |
+| v1.7 | 2026-12-28 | 2 with updates |  | – | – |
 | v1.6 | 2026-11-24 | 44 with updates |  | – | – |
 | v1.5 | 2026-10-14 | 13 with updates |  | – | – |
 | v1.4 | 2026-10-12 | 6 with updates |  | – | – |
