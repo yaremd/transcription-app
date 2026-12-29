@@ -701,6 +701,7 @@ private struct SendButton: View {
         }
         .buttonStyle(PressDip())
         .onHover { hovering = $0 }
+        .handOverButton(ready)
         .animation(.easeOut(duration: 0.12), value: hovering)
         .disabled(!ready)
         .help("Ask (Return)")

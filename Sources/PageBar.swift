@@ -68,6 +68,7 @@ struct RecordButton: View {
         .buttonStyle(.plain)
         .accentGlass(hovering ? Theme.accentHover : Theme.accent)
         .onHover { hovering = $0 }
+        .handOverButton()
         .animation(.easeOut(duration: 0.12), value: hovering)
         .help("Start recording (⌘N)")
     }

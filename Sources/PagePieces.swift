@@ -287,6 +287,19 @@ struct ListRowStyle: ButtonStyle {
     }
 }
 
+extension View {
+    /// The pointing hand over a button, as Yarem wants it. macOS 14 has no
+    /// way to ask for it that holds, and keeps the arrow.
+    @ViewBuilder
+    func handOverButton(_ on: Bool = true) -> some View {
+        if #available(macOS 15.0, *) {
+            pointerStyle(on ? .link : nil)
+        } else {
+            self
+        }
+    }
+}
+
 /// A small dip under the click, for the buttons that are filled.
 struct PressDip: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -320,6 +333,7 @@ struct NextButton: View {
         }
         .buttonStyle(PressDip())
         .onHover { hovering = $0 }
+        .handOverButton()
         .animation(.easeOut(duration: 0.12), value: hovering)
         .fixedSize()
     }
@@ -350,6 +364,7 @@ struct WordButtonStyle: ButtonStyle {
                 .opacity(configuration.isPressed ? 0.6 : 1)
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }
+                .handOverButton(isEnabled)
                 .animation(.easeOut(duration: 0.12), value: hovering)
         }
     }

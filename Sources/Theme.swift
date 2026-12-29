@@ -396,6 +396,7 @@ struct LinearButtonStyle: ButtonStyle {
                 // click — the single cheapest bit of "this is alive" there is.
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
                 .onHover { hovering = $0 }
+                .handOverButton(isEnabled)
                 .animation(.easeOut(duration: 0.12), value: hovering)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
         }

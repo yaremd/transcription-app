@@ -112,6 +112,7 @@ private struct SetupButton: View {
             .tint(Theme.accent)
             .background(hovering ? Theme.accent.opacity(0.16) : .clear, in: Capsule())
             .onHover { hovering = $0 }
+            .handOverButton()
             .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }
