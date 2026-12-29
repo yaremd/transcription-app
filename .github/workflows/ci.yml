@@ -22,8 +22,26 @@ jobs:
     # mlx-swift-lm's macros need Swift 6.2, i.e. Xcode 26.
     runs-on: macos-26
     timeout-minutes: 60
+    outputs:
+      app: ${{ steps.changed.outputs.app }}
     steps:
+      # Two commits deep: a pull request is checked out merged into its base,
+      # and the base is what the next step compares it with.
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+
+      - name: See whether the app itself changed
+        id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          app=true
+          if [ "$EVENT" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+            Sources Support LocalScribe.xcodeproj project.yml scripts/trial.sh .github/workflows/ci.yml; then
+            app=false
+          fi
+          echo "app=$app" >> "$GITHUB_OUTPUT"
 
       - name: Show toolchain
         run: |
@@ -85,3 +103,82 @@ jobs:
           name: test-results
           path: TestResults.xcresult
           retention-days: 7
+
+  # "Seal Simple.app" (scripts/trial.sh), so a change can be tried without
+  # anybody's Mac building it. No signing key is used or needed here: releases
+  # are built and signed on the Mac (scripts/release.sh).
+  #
+  # After the tests, not beside them: GitHub is often short of Macs, and when
+  # both asked for one at once, the tests twice went without (PR 78).
+  copy:
+    name: copy to try
+    needs: test
+    if: github.event_name != 'push' && needs.test.outputs.app == 'true'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install the Metal Toolchain
+        run: xcodebuild -showComponent MetalToolchain || xcodebuild -downloadComponent MetalToolchain
+
+      - name: Restore Swift packages
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.SOURCE_PACKAGES }}
+          key: spm-${{ runner.os }}-${{ hashFiles('LocalScribe.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      - name: Build the copy
+        run: SIGN=- PACKAGES="$SOURCE_PACKAGES" scripts/trial.sh "$RUNNER_TEMP/copy"
+
+      # Signing or packaging mistakes only show when the app is started.
+      - name: Check that it opens and stays open
+        run: |
+          app="$RUNNER_TEMP/copy/Seal Simple.app"
+          test -s "$app/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
+          "$app/Contents/MacOS/Seal" > "$RUNNER_TEMP/launch.log" 2>&1 &
+          pid=$!
+          sleep 20
+          if ! kill -0 $pid 2>/dev/null; then
+            echo "The copy closed by itself:"; cat "$RUNNER_TEMP/launch.log"; exit 1
+          fi
+          kill $pid
+
+      - name: Pack it
+        id: pack
+        env:
+          FROM: ${{ github.event.pull_request.number && format('PR{0}', github.event.pull_request.number) || github.ref_name }}
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          file="Seal-Simple-${FROM//[^A-Za-z0-9]/-}-${COMMIT:0:7}.dmg"
+          ln -s /Applications "$RUNNER_TEMP/copy/Applications"
+          # hdiutil now and then finds its own disk busy on these machines.
+          for try in 1 2 3; do
+            hdiutil create -volname "Seal Simple" -srcfolder "$RUNNER_TEMP/copy" -ov -format UDZO "$RUNNER_TEMP/$file" && break
+            [ $try -lt 3 ] && sleep 10 || exit 1
+          done
+          echo "path=$RUNNER_TEMP/$file" >> "$GITHUB_OUTPUT"
+
+      - name: Upload it
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.pack.outputs.path }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Say where it is
+        env:
+          URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<TEXT
+          ### [Download Seal Simple]($URL)
+
+          1. Open the disk image and drag **Seal Simple** to Applications.
+          2. Open it. macOS blocks it the first time: go to System Settings → Privacy & Security and choose **Open Anyway**.
+          3. Allow the microphone and the rest when asked. macOS asks again with each new copy.
+
+          It keeps its meetings apart from the installed Seal's. The download is here for 14 days and needs a GitHub sign-in.
+          TEXT

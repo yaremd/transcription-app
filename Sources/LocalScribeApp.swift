@@ -117,6 +117,13 @@ struct LocalScribeApp: App {
                     .disabled(!updaterViewModel.canCheckForUpdates)
             }
             CommandGroup(after: .newItem) {
+                Button("Import a Recording…") {
+                    AudioImport.choose { files in
+                        LibraryWindow.show()
+                        jobs.importRecordings(files)
+                    }
+                }
+                .keyboardShortcut("o", modifiers: .command)
                 Button(monitor.isRunning ? "Stop Recording" : "Start Recording") {
                     monitor.toggle()
                 }

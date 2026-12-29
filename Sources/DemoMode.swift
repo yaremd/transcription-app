@@ -20,10 +20,11 @@ import Foundation
 /// it from a shipped app.
 ///
 /// The one other build with a container is a copy for somebody to try, made
-/// with `SEAL_TRIAL` and a bundle id of its own (scripts/trial.sh). Its library
-/// is a folder of its own too, so nothing done in it can reach the real one,
-/// and everything else in it is real: the microphone, the calendar, the
-/// clipboard, the model that writes the notes.
+/// with `SEAL_TRIAL`, a name and a bundle id of its own (scripts/trial.sh). Its
+/// library is a folder of its own too, called what the copy is called, so
+/// nothing done in it can reach the real one or that of another copy, and
+/// everything else in it is real: the microphone, the calendar, the clipboard,
+/// the model that writes the notes.
 enum DemoMode {
 
     #if SEAL_TRIAL
@@ -37,12 +38,21 @@ enum DemoMode {
     /// is played instead.
     static var isStaged: Bool { isActive && !isTrial }
 
+    /// The folder a copy to try keeps its library in: the copy's own name.
+    /// Only a name like "Seal Import" will do. "Seal" is the real library, and
+    /// any other name could be another app's folder.
+    static func trialFolder(named name: String?) -> String {
+        let name = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.hasPrefix("Seal ") && !name.contains("/") ? name : "Seal Simple"
+    }
+
     /// The isolated container, or nil for a normal run.
     static let container: URL? = {
         #if SEAL_TRIAL
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        let url = base.appendingPathComponent("Seal Simple", isDirectory: true)
+        let name = Bundle.main.infoDictionary?["CFBundleDisplayName"] as? String
+        let url = base.appendingPathComponent(trialFolder(named: name), isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         // For the same reason as below: the key is new every time.
         try? FileManager.default.removeItem(at: url.appendingPathComponent("entitlement.json"))
