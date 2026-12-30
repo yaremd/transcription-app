@@ -401,7 +401,7 @@ final class MeetingJobs: ObservableObject {
     /// nobody is found: a voice may still be there, too faint for this.
     private func turns(in meeting: Meeting) async -> [SpeakerTurn]? {
         guard meeting.importedFrom != nil, let sound = store.existingAudioURLs(for: meeting.id).system,
-              let turns = try? await SpeakerLabeler.turns(inSystemAudioAt: sound), !turns.isEmpty else { return nil }
+              let turns = try? await SpeakerLabeler.turns(inSystemAudioAt: sound, ofRoom: true), !turns.isEmpty else { return nil }
         return turns
     }
 

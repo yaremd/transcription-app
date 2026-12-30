@@ -84,6 +84,92 @@ final class VoicedWindowsTests: XCTestCase {
         XCTAssertEqual(VoicedWindows.loud(in: noise(60, decibels: -25)).count, 1)
     }
 
+    // MARK: - Near and far voices
+
+    private func loudness(_ audio: [Float], from: Double, to: Double) -> Double {
+        let part = audio[Int(from * rate)..<Int(to * rate)]
+        return 10 * log10(Double(part.reduce(0) { $0 + $1 * $1 }) / Double(part.count) + 1e-12)
+    }
+
+    /// Whoever wears the watch, and then somebody across the room. Whisper used
+    /// to write the first down and drop the second.
+    func testAFarVoiceComesUpToTheNearOneBeforeIt() {
+        let before = noise(3, decibels: -70) + noise(6, decibels: -22) + noise(0.5, decibels: -70)
+            + noise(6, decibels: -52) + noise(3, decibels: -70)
+        var after = before
+        VoicedWindows.evenOut(&after)
+        XCTAssertEqual(after.count, before.count)
+        XCTAssertEqual(loudness(after, from: 9.8, to: 15.2), -34, accuracy: 1)
+        XCTAssertEqual(Array(after[..<Int(9.2 * rate)]), Array(before[..<Int(9.2 * rate)]), "the near voice stays as it was")
+        XCTAssertEqual(Array(after[Int(15.8 * rate)...]), Array(before[Int(15.8 * rate)...]), "and so does the empty room")
+    }
+
+    func testVoicesOfAboutTheSameLoudnessStayAsTheyAre() {
+        for far in [-22.0, -28, -32] {
+            let before = noise(3, decibels: -70) + noise(6, decibels: -22) + noise(1, decibels: -70)
+                + noise(6, decibels: far) + noise(3, decibels: -70)
+            var after = before
+            VoicedWindows.evenOut(&after)
+            XCTAssertEqual(after, before, "\(far) dB")
+        }
+    }
+
+    /// With nobody loud near it a quiet voice has nothing to be lost behind.
+    func testAQuietVoiceOnItsOwnStaysAsItIs() {
+        let before = noise(6, decibels: -22) + noise(40, decibels: -70) + noise(6, decibels: -52) + noise(40, decibels: -70)
+        var after = before
+        VoicedWindows.evenOut(&after)
+        XCTAssertEqual(after, before)
+    }
+
+    /// Knocks on the table are no voice for the others to be compared with.
+    func testKnocksDoNotMakeAVoiceFarAway() {
+        var before = noise(3, decibels: -60) + noise(20, decibels: -42) + noise(3, decibels: -60)
+        for at in [4.0, 7, 11, 16, 20] {
+            before.replaceSubrange(Int(at * rate)..<Int((at + 0.05) * rate), with: noise(0.05, decibels: -8))
+        }
+        var after = before
+        VoicedWindows.evenOut(&after)
+        XCTAssertEqual(after, before)
+    }
+
+    /// Some recorders are silent until somebody speaks, and let the room be
+    /// heard for a second after the last word.
+    func testTheRoomAfterAWordIsNoFarVoice() {
+        let before = noise(3, decibels: -90) + noise(8, decibels: -20) + noise(1, decibels: -58)
+            + noise(2, decibels: -90) + noise(6, decibels: -55) + noise(3, decibels: -90)
+        var after = before
+        VoicedWindows.evenOut(&after, voices: [3..<11, 14..<20])
+        XCTAssertEqual(loudness(after, from: 11.3, to: 12), -58, accuracy: 0.5)
+        XCTAssertEqual(loudness(after, from: 14.5, to: 19.5), -32, accuracy: 1)
+    }
+
+    /// Two people at once, and one going on where the other stops.
+    func testVoicesOverEachOtherAreEvenedOutOnce() {
+        var after = noise(10, decibels: -20) + noise(10, decibels: -50)
+        VoicedWindows.evenOut(&after, voices: [0..<10, 10.02..<16, 13..<20, 15..<15.5])
+        XCTAssertEqual(loudness(after, from: 0, to: 9), -20, accuracy: 0.5)
+        XCTAssertEqual(loudness(after, from: 11, to: 19.5), -32, accuracy: 1)
+    }
+
+    func testACupPutDownBetweenTwoFarVoicesGetsNoLouder() {
+        let cup = 11.0..<11.05
+        let before = noise(5, decibels: -22) + noise(0.5, decibels: -70) + noise(4, decibels: -52) + noise(1.5, decibels: -70)
+            + noise(0.05, decibels: -15) + noise(1.5, decibels: -70) + noise(4, decibels: -52) + noise(3, decibels: -70)
+        var after = before
+        VoicedWindows.evenOut(&after)
+        XCTAssertGreaterThan(loudness(after, from: 6, to: 9), -36)
+        XCTAssertEqual(loudness(after, from: cup.lowerBound, to: cup.upperBound), loudness(before, from: cup.lowerBound, to: cup.upperBound), accuracy: 0.1)
+    }
+
+    func testARecordingWithoutAVoiceStaysAsItIs() {
+        for before in [[], noise(0.02, decibels: -20), noise(20, decibels: -55), [Float](repeating: 0, count: Int(20 * rate))] {
+            var after = before
+            VoicedWindows.evenOut(&after)
+            XCTAssertEqual(after, before)
+        }
+    }
+
     func testALineBetweenTheVoicesWasSaidByNobody() {
         let talk = [10.0..<20, 30.0..<40]
         XCTAssertEqual(VoicedWindows.voiced(21..<29, in: talk), 0)

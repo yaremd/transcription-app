@@ -42,13 +42,22 @@ enum SpeakerLabeler {
     /// `clusteringThreshold` overrides the pipeline's default (0.6): the
     /// Euclidean distance under which two voices count as the same person.
     /// Lower splits more readily.
-    static func turns(inSystemAudioAt url: URL,
+    ///
+    /// `ofRoom` for a recording with near and far voices in one stream: next
+    /// to a loud voice a very quiet one goes unnoticed otherwise.
+    static func turns(inSystemAudioAt url: URL, ofRoom: Bool = false,
                       clusteringThreshold: Double? = nil) async throws -> [SpeakerTurn] {
         var config = OfflineDiarizerConfig.default
         if let threshold = clusteringThreshold { config.clustering.threshold = threshold }
         let manager = OfflineDiarizerManager(config: config)
         try await manager.prepareModels()
-        let result = try await manager.process(url)
+        let result: DiarizationResult
+        if ofRoom, var sound = TranscriptPolisher.loadAudio(url) {
+            VoicedWindows.evenOut(&sound)
+            result = try await manager.process(audio: sound)
+        } else {
+            result = try await manager.process(url)
+        }
         return normalized(result.segments.map {
             (id: $0.speakerId, start: TimeInterval($0.startTimeSeconds), end: TimeInterval($0.endTimeSeconds))
         })
@@ -77,7 +86,9 @@ enum SpeakerLabeler {
         defer { store.identifyingSpeakers.remove(meetingID) }
 
         do {
-            let turns = if let known { known } else { try await turns(inSystemAudioAt: systemURL) }
+            let turns = if let known { known } else {
+                try await turns(inSystemAudioAt: systemURL, ofRoom: meeting.importedFrom != nil)
+            }
             // Re-fetch: the meeting may have changed while the model ran.
             guard var updated = store.meetings.first(where: { $0.id == meetingID }) else { return nil }
             var lines = updated.lines
