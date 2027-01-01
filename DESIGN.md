@@ -91,11 +91,12 @@ need two green buttons, one of them isn't the next step.
 - Glass: `.floatingGlass(in:)` for what floats over the page, `frosted: true` when it is read and not glanced at;
   `surface` with a hairline and a soft shadow before macOS 26. Nothing else is glass.
 - Chips: `TagChip`, a capsule with the tag's dot, only while tags are being changed.
-- The pup: the first page, an empty library, the edge tab and About. Never decoration on a page with work on it.
+- The seal (`LiveSeal`): the first page, an empty library, and in place of a spinner while the notes are written. It is
+  alive, looks at the pointer and answers a click. The edge tab has pictures of it. Nowhere else on a page with work on it.
 - Edge tab: `EdgeTabView` in an `EdgeTabPanel` (borderless, non-activating) — shown while a recording runs
-  and Seal isn't in front. Folded, a 44pt tab with the seal peeking out of the screen's edge — the listening
-  render, ears up (the sleeping one while paused), facing into the screen (mirrored on the left), its body cut
-  off by the edge — and the recording dot off its head. After the pointer rests 0.3s (not on contact, so
+  and Seal isn't in front. Folded, a 44pt tab with the seal peeking out of the screen's edge —
+  its fur rippling while somebody talks, asleep while paused, mirrored on the left, its body cut off by the
+  edge — and the recording dot off its head. After the pointer rests 0.3s (not on contact, so
   crossing to another screen leaves it folded) it slides out, laid out from the edge outwards: the seal and
   the time, then the quick actions — pause, stop, snap, star. No note box: notes are typed on the page. The
   open width is measured off the face itself (`openWidth`), so it fits its contents and grows a digit at a
@@ -131,8 +132,10 @@ need two green buttons, one of them isn't the next step.
   on the bar.
 - Spacing: 6, 8, 10, 12, 14, 16, 18, 24, 28.
 - Motion: ease-out, 0.12 to 0.2 seconds, for hover, press and things that come and go. Nothing decorative, nothing that
-  loops except the recording dot. Honor Reduce Motion.
+  loops except the recording dot and the seal, which moves only in the window in front. Honor Reduce Motion.
 - A line of text never sits on a control: lay it beside, or let it scroll away first.
+- Every button answers the pointer: a green one lightens to `accentHover`, a quiet word darkens to ink, a green word
+  gets a line under it. The pointer turns into the hand over them (`handOverButton`, macOS 15 and up).
 - Hover may show more (the time of a line, an empty circle for a new step), but its place is always kept, and whatever
   it does can also be reached from a menu.
 - Icon buttons have a `.help` and a label for VoiceOver.

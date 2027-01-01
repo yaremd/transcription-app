@@ -32,7 +32,7 @@ final class EdgeTabPanel: NSPanel {
 }
 
 /// The edge tab while a recording runs in the background. Tucked against the
-/// screen's edge it is the seal, peeking out with its ears up and the
+/// screen's edge it is the seal, peeking out, with the
 /// recording dot beside its head (asleep while the recording is paused). Rest
 /// the pointer on it and it slides out with the time and the quick actions —
 /// pause, stop, snap, star — without leaving the call. The seal stays at the
@@ -138,21 +138,15 @@ struct EdgeTabView: View {
         .accessibilityAction { openApp() }
     }
 
-    /// The seal peeking out of the screen's edge, facing into the screen:
-    /// ears up while it listens, asleep while the recording is paused. Each
-    /// render keeps its own proportions; the dot sits off its head.
+    /// The seal peeking out of the screen's edge: its fur ripples with the
+    /// voices, and it sleeps while the recording is paused. The dot sits off
+    /// its head.
     private var seal: some View {
         let paused = monitor.isPaused
-        let width: CGFloat = paused ? 70 : 62
-        let aspect: CGFloat = paused ? 260.0 / 122.0 : 300.0 / 175.0
-        let towardEdge: CGFloat = model.side == .right ? 9 : -9
-        return Image(paused ? "SealSleeping" : "SealListening")
-            .resizable()
-            .interpolation(.high)
-            .frame(width: width, height: width / aspect)
+        let towardEdge: CGFloat = model.side == .right ? 5 : -5
+        return EdgeSeal(levels: monitor.levels, paused: paused, side: 42)
             .scaleEffect(x: model.side == .left ? -1 : 1, y: 1)
             .offset(x: towardEdge)
-            .padding(.bottom, 3)
             .frame(width: Self.peekWidth, height: Self.faceHeight,
                    alignment: model.side == .right ? .bottomLeading : .bottomTrailing)
             .clipped()

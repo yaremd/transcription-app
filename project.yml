@@ -35,6 +35,9 @@ targets:
     sources:
       - Sources
       - path: Support/Assets.xcassets
+      # The live seal: a page and its script, drawn in a small web view.
+      - path: Support/Mascot
+        buildPhase: resources
     dependencies:
       - package: WhisperKit
       - package: mlx-swift-lm
@@ -79,11 +82,8 @@ targets:
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         # Names Support/Assets.xcassets/AppIcon.appiconset, which carries
-        # DIFFERENT art per size: the mascot where there is room for a face, the
-        # mark's small cut at 32 px and below. That is the whole reason it is an
-        # icon set and not the layered Seal.icon it replaced — a layered icon is
-        # one composition scaled, and the mascot does not survive 16 px.
-        # Regenerate with: swift Brand/gen-seal-mark.swift
+        # different art per size: the plush seal where there is room for fur, the
+        # flat face at 32 px and below. Regenerate with: node Brand/plush/make.js
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Hardened Runtime needs the microphone declared for a notarized build to
         # be granted mic access at runtime. Minimal, non-sandboxed (see the file).

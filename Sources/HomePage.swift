@@ -264,14 +264,15 @@ private struct QuietDay: View {
     }
 }
 
-/// The first day: the pup, asleep until there is something to listen to.
+/// The first day: the seal, asleep until there is something to listen to.
+/// A click wakes it.
 private struct EmptyLibrary: View {
     @ObservedObject var monitor: AudioMonitor
 
     var body: some View {
         if !monitor.isRunning {
             VStack(spacing: 14) {
-                SleepingSeal(width: 150)
+                LiveSeal(mood: .sleep)
                 Text("Press Record when your next meeting starts. Its notes will be here. You can also drop in a recording from your phone.")
                     .font(Theme.docBody)
                     .lineSpacing(Theme.docLineSpacing)

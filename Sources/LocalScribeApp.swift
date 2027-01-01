@@ -137,8 +137,14 @@ struct LocalScribeApp: App {
             }
         }
 
-        MenuBarExtra("Seal", systemImage: monitor.isRunning ? "record.circle" : "mic") {
+        MenuBarExtra {
             MenuBarView(monitor: monitor, entitlements: entitlements)
+        } label: {
+            if monitor.isRunning {
+                Image(systemName: "record.circle").accessibilityLabel("Seal, recording")
+            } else {
+                Image(nsImage: SealMark.menuBar).accessibilityLabel("Seal")
+            }
         }
 
         Settings {

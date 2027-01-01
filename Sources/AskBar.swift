@@ -687,6 +687,7 @@ private struct SendButton: View {
     let ready: Bool
     let quiet: Bool
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         let green = ready && !quiet
@@ -695,10 +696,13 @@ private struct SendButton: View {
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(green ? AnyShapeStyle(Theme.onAccent) : ready ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
                 .frame(width: Theme.barHeight - 14, height: Theme.barHeight - 14)
-                .background(green ? Theme.accent : Theme.hover, in: Circle())
+                .background(green ? (hovering ? Theme.accentHover : Theme.accent) : Theme.hover, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(PressDip())
+        .onHover { hovering = $0 }
+        .handOverButton(ready)
+        .animation(.easeOut(duration: 0.12), value: hovering)
         .disabled(!ready)
         .help("Ask (Return)")
         .accessibilityLabel("Ask")

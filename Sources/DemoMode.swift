@@ -79,6 +79,10 @@ enum DemoMode {
 
     static var isActive: Bool { container != nil }
 
+    /// The run's pictures are drawn by the app itself, which can't see into a
+    /// web view: the seal stands still for them.
+    static var isDrawn: Bool { isStaged && ProcessInfo.processInfo.environment["SEAL_DEMO_DRAW"] != nil }
+
     /// The run's own copy of the models, when it was given one. It then
     /// leaves the real folder of them alone as well.
     static var models: URL? {
